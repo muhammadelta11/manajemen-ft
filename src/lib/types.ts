@@ -27,15 +27,48 @@ export type SuratRow = {
   perihal: string;
   ringkasan: string | null;
   butuh_disposisi: boolean;
+  kode_tracking: string | null;
+  current_holder_id: string | null;
+  assigned_wd_id: string | null;
+  catatan_revisi: string | null;
   file_arsip_key: string | null;
   file_arsip_mime: string | null;
   file_arsip_size: number | null;
   file_arsip_checksum: string | null;
+  is_signed: boolean;
+  signed_pdf_base64: string | null;
+  signed_file_name: string | null;
   status: string;
   created_by: string;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+};
+
+export type SuratTrackingRow = {
+  id: string;
+  surat_id: string;
+  status: string | null;
+  judul: string;
+  keterangan: string | null;
+  actor_id: string | null;
+  actor_nama: string | null;
+  is_public: boolean;
+  created_at: string;
+};
+
+export type SuratSignatureRow = {
+  id: string;
+  surat_id: string;
+  token: string;
+  tipe: "paraf" | "tanda_tangan";
+  penanda_user_id: string;
+  penanda_nama: string;
+  penanda_jabatan: string;
+  hash_sha256: string;
+  payload: unknown;
+  is_valid: boolean;
+  signed_at: string;
 };
 
 export type DisposisiRow = {

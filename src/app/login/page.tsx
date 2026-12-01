@@ -35,6 +35,12 @@ export default function LoginPage() {
               <h2 className="font-display mt-2 text-2xl text-[var(--ink)]">Selamat datang kembali</h2>
               <p className="mt-1.5 text-sm text-[var(--muted)]">Gunakan akun demo fakultas Anda.</p>
               <LoginForm />
+              <a
+                href="/lacak"
+                className="mt-4 block text-center text-xs font-semibold text-[var(--muted)] underline"
+              >
+                Lacak surat tanpa login →
+              </a>
             </div>
           </div>
         </div>

@@ -73,18 +73,28 @@ async function buildDashboard(user: SessionUser) {
   const unread = notifUnread ?? 0;
 
   if (user.role === "admin_arsip" || user.role === "super_admin") {
-    const [masuk, keluar, menunggu, openDisp] = await Promise.all([
+    const berjalan = [
+      "menunggu_dekan",
+      "di_wd",
+      "kembali_tu",
+      "draf",
+      "verifikasi_wd",
+      "revisi",
+      "pengesahan_dekan",
+      "terbit",
+    ];
+    const [masuk, keluar, menunggu, open] = await Promise.all([
       admin.from("surat").select("id", { count: "exact", head: true }).eq("jenis_surat", "masuk").is("deleted_at", null),
       admin.from("surat").select("id", { count: "exact", head: true }).eq("jenis_surat", "keluar").is("deleted_at", null),
-      admin.from("surat").select("id", { count: "exact", head: true }).eq("status", "menunggu_disposisi").is("deleted_at", null),
-      admin.from("disposisi").select("id", { count: "exact", head: true }).in("status_tindak_lanjut", ["belum", "proses"]),
+      admin.from("surat").select("id", { count: "exact", head: true }).eq("status", "menunggu_dekan").is("deleted_at", null),
+      admin.from("surat").select("id", { count: "exact", head: true }).in("status", berjalan).is("deleted_at", null),
     ]);
 
     const stats: MftStat[] = [
       { label: "Surat Masuk", value: masuk.count ?? 0, delta: "Arsip masuk", icon: "file", tone: "blue" },
       { label: "Surat Keluar", value: keluar.count ?? 0, delta: "Arsip keluar", icon: "send", tone: "green" },
-      { label: "Menunggu Disposisi", value: menunggu.count ?? 0, delta: "Perlu ditindaklanjuti", icon: "clipboard", tone: "purple" },
-      { label: "Disposisi Belum Selesai", value: openDisp.count ?? 0, delta: "Perlu perhatian", icon: "check", tone: "orange" },
+      { label: "Menunggu Dekan", value: menunggu.count ?? 0, delta: "Perlu disposisi", icon: "clipboard", tone: "purple" },
+      { label: "Surat Berjalan", value: open.count ?? 0, delta: "Dalam proses", icon: "check", tone: "orange" },
       { label: "Notifikasi Baru", value: unread, delta: unread ? "Belum dibaca" : "Tidak ada baru", icon: "bell", tone: "teal" },
     ];
 
@@ -110,7 +120,7 @@ async function buildDashboard(user: SessionUser) {
       stats,
       quickActions,
       activities,
-      attentionText: `${openDisp.count ?? 0} disposisi belum selesai`,
+      attentionText: `${open.count ?? 0} surat sedang berjalan`,
     };
   }
 

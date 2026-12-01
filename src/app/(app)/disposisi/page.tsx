@@ -1,108 +1,77 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/session";
+import { isTU } from "@/lib/rbac";
 import { formatDate } from "@/lib/utils";
+import { statusLabel } from "@/lib/surat-flow";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/page-header";
-import { SubmitButton } from "@/components/submit-button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { updateTindakLanjutAction } from "@/app/actions/surat";
 import { createAdminClient } from "@/lib/supabase/admin";
-import Link from "next/link";
 
 export const instant = false;
+
+const ACTIVE = [
+  "menunggu_dekan",
+  "di_wd",
+  "kembali_tu",
+  "draf",
+  "verifikasi_wd",
+  "revisi",
+  "pengesahan_dekan",
+  "terbit",
+];
 
 export default async function DisposisiPage() {
   const user = await requireUser();
   const admin = createAdminClient();
 
-  const { data: menunggu } = await admin
-    .from("surat")
-    .select("id, nomor_surat, perihal, tanggal_surat, status")
-    .eq("status", "menunggu_disposisi")
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(20);
-
   const { data: tugas } = await admin
-    .from("disposisi")
-    .select("*, surat:surat_id(id, nomor_surat, perihal), dari:dari_user_id(nama)")
-    .eq("tujuan_user_id", user.id)
-    .in("status_tindak_lanjut", ["belum", "proses"])
-    .order("created_at", { ascending: false });
+    .from("surat")
+    .select("id, nomor_surat, kode_tracking, perihal, jenis_surat, tanggal_surat, status")
+    .eq("current_holder_id", user.id)
+    .in("status", ACTIVE)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
+    .limit(50);
 
-  const { data: pantauan } =
-    user.role === "admin_arsip" || user.role === "super_admin"
-      ? await admin
-          .from("disposisi")
-          .select(
-            "*, surat:surat_id(nomor_surat, perihal), dari:dari_user_id(nama), tujuan:tujuan_user_id(nama)",
-          )
-          .order("created_at", { ascending: false })
-          .limit(30)
-      : { data: [] };
+  const pantau = isTU(user);
+  const { data: pantauan } = pantau
+    ? await admin
+        .from("surat")
+        .select(
+          "id, nomor_surat, kode_tracking, perihal, jenis_surat, status, holder:current_holder_id(nama)",
+        )
+        .in("status", ACTIVE)
+        .is("deleted_at", null)
+        .order("updated_at", { ascending: false })
+        .limit(40)
+    : { data: [] };
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Persuratan" title="Disposisi" description="Antrean dan tindak lanjut" />
-
-      {(user.role === "pimpinan" || user.role === "super_admin") && (
-        <section className="panel p-5">
-          <h2 className="text-xl font-bold">Menunggu disposisi</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {(menunggu ?? []).map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0">
-                <div>
-                  <p className="font-medium">{s.perihal}</p>
-                  <p className="text-[var(--muted)]">
-                    {s.nomor_surat} · {formatDate(s.tanggal_surat)}
-                  </p>
-                </div>
-                <Link href={`/surat/${s.id}`} className="font-semibold text-[var(--brand-deep)]">
-                  Buka
-                </Link>
-              </li>
-            ))}
-            {(menunggu ?? []).length === 0 ? (
-              <li className="text-[var(--muted)]">Tidak ada antrean.</li>
-            ) : null}
-          </ul>
-        </section>
-      )}
+      <PageHeader
+        eyebrow="Persuratan"
+        title="Disposisi & tindak lanjut"
+        description="Surat yang menunggu tindakan Anda"
+      />
 
       <section className="panel p-5">
-        <h2 className="text-xl font-bold">Tugas saya</h2>
-        <ul className="mt-3 space-y-4">
-          {(tugas ?? []).map((d) => (
-            <li key={d.id} className="rounded-xl border border-[var(--line)] p-4 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge>{d.status_tindak_lanjut}</Badge>
-                <span className="font-medium">
-                  {(d.surat as { perihal?: string } | null)?.perihal ?? "Surat"}
-                </span>
+        <h2 className="text-xl font-bold">Perlu tindakan Anda</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {(tugas ?? []).map((s) => (
+            <li
+              key={s.id}
+              className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0"
+            >
+              <div>
+                <p className="font-medium">{s.perihal}</p>
+                <p className="text-[var(--muted)]">
+                  <span className="font-mono text-xs">{s.kode_tracking ?? s.nomor_surat}</span> ·{" "}
+                  {formatDate(s.tanggal_surat)} · <Badge>{statusLabel(s.status)}</Badge>
+                </p>
               </div>
-              <p className="mt-1 text-[var(--muted)]">
-                Dari {(d.dari as { nama?: string } | null)?.nama} ·{" "}
-                {(d.surat as { nomor_surat?: string } | null)?.nomor_surat}
-              </p>
-              <p className="mt-2">{d.catatan_disposisi}</p>
-              <form action={updateTindakLanjutAction} className="mt-3 space-y-2">
-                <input type="hidden" name="disposisiId" value={d.id} />
-                <Label htmlFor={`catatan-${d.id}`}>Catatan tindak lanjut</Label>
-                <Textarea id={`catatan-${d.id}`} name="catatanTindakLanjut" />
-                <div className="flex gap-2">
-                  <SubmitButton
-                    name="statusTindakLanjut"
-                    value="proses"
-                    variant="secondary"
-                    pendingLabel="Memproses…"
-                  >
-                    Proses
-                  </SubmitButton>
-                  <SubmitButton name="statusTindakLanjut" value="selesai" pendingLabel="Menyimpan…">
-                    Selesai
-                  </SubmitButton>
-                </div>
-              </form>
+              <Link href={`/surat/${s.id}`} className="font-semibold text-[var(--brand-deep)]">
+                Buka
+              </Link>
             </li>
           ))}
           {(tugas ?? []).length === 0 ? (
@@ -111,25 +80,28 @@ export default async function DisposisiPage() {
         </ul>
       </section>
 
-      {(user.role === "admin_arsip" || user.role === "super_admin") && (
+      {pantau ? (
         <section className="panel p-5">
-          <h2 className="text-xl font-bold">Pantauan</h2>
+          <h2 className="text-xl font-bold">Pantauan alur surat</h2>
           <ul className="mt-3 space-y-2 text-sm">
-            {(pantauan ?? []).map((d) => (
-              <li key={d.id} className="border-b py-2 last:border-0">
-                <div className="flex flex-wrap gap-2">
-                  <Badge>{d.status_tindak_lanjut}</Badge>
-                  <span>{(d.surat as { nomor_surat?: string } | null)?.nomor_surat}</span>
+            {(pantauan ?? []).map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0">
+                <div>
+                  <p className="font-medium">{s.perihal}</p>
+                  <p className="text-[var(--muted)]">
+                    <span className="font-mono text-xs">{s.kode_tracking ?? s.nomor_surat}</span> · di{" "}
+                    {(s.holder as { nama?: string } | null)?.nama ?? "—"}
+                  </p>
                 </div>
-                <p className="text-[var(--muted)]">
-                  {(d.dari as { nama?: string } | null)?.nama} →{" "}
-                  {(d.tujuan as { nama?: string } | null)?.nama}
-                </p>
+                <Badge>{statusLabel(s.status)}</Badge>
               </li>
             ))}
+            {(pantauan ?? []).length === 0 ? (
+              <li className="text-[var(--muted)]">Belum ada surat berjalan.</li>
+            ) : null}
           </ul>
         </section>
-      )}
+      ) : null}
     </div>
   );
 }

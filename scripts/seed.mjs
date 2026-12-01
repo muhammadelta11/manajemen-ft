@@ -109,6 +109,20 @@ async function main() {
       jabatan_struktural: "dekan",
     },
     {
+      email: "wd1@fakultas.ac.id",
+      nama: "Wakil Dekan I",
+      nidn_nip: "WD-001",
+      role: "pimpinan",
+      jabatan_struktural: "wd1",
+    },
+    {
+      email: "wd2@fakultas.ac.id",
+      nama: "Wakil Dekan II",
+      nidn_nip: "WD-002",
+      role: "pimpinan",
+      jabatan_struktural: "wd2",
+    },
+    {
       email: "kaprodi.if@fakultas.ac.id",
       nama: "Kaprodi Informatika",
       nidn_nip: "KD-IF-001",

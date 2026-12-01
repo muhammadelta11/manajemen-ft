@@ -17,6 +17,16 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Halaman publik (tanpa login): pelacakan resi & verifikasi tanda tangan
+  if (
+    pathname === "/lacak" ||
+    pathname.startsWith("/lacak/") ||
+    pathname.startsWith("/verifikasi/") ||
+    pathname.match(/^\/api\/surat\/[^/]+\/signed$/)
+  ) {
+    return NextResponse.next();
+  }
+
   if (!supabaseReady) {
     return NextResponse.next();
   }

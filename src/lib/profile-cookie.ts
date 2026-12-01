@@ -79,6 +79,7 @@ function parseUser(parsed: SessionUser): SessionUser | null {
     role: parsed.role,
     isKaprodi: Boolean(parsed.isKaprodi),
     prodiId: parsed.prodiId ?? null,
+    jabatan: parsed.jabatan ?? null,
   };
 }
 

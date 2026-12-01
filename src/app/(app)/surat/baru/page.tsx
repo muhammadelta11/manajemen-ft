@@ -97,11 +97,11 @@ export default async function SuratBaruPage() {
           <Label htmlFor="file">Berkas (PDF/JPG/PNG, maks 10 MB)</Label>
           <Input id="file" name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" />
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="butuhDisposisi" defaultChecked className="rounded border-stone-300" />
-          Butuh disposisi pimpinan (untuk surat masuk)
-        </label>
-        <SubmitButton pendingLabel="Menyimpan…">Simpan surat</SubmitButton>
+        <p className="rounded-lg bg-stone-50 p-3 text-xs text-stone-600">
+          Surat <b>masuk</b> otomatis diteruskan ke Dekan untuk disposisi. Surat <b>keluar</b> dibuat
+          sebagai draf untuk diajukan ke Wakil Dekan. Kode pelacakan dibuat otomatis.
+        </p>
+        <SubmitButton pendingLabel="Menyimpan…">Simpan & buat kode pelacakan</SubmitButton>
       </form>
     </div>
   );

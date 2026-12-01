@@ -38,7 +38,7 @@ export async function seedProfileCookieAction(input: {
   // Ambil profil dari DB sekali (sumber kebenaran), bukan percaya payload client mentah
   const { data: profile } = await supabase
     .from("users")
-    .select("id, nama, email, role, is_kaprodi, prodi_id, is_active")
+    .select("id, nama, email, role, is_kaprodi, prodi_id, jabatan_struktural, is_active")
     .eq("id", session.user.id)
     .maybeSingle();
 
@@ -53,6 +53,7 @@ export async function seedProfileCookieAction(input: {
     role: profile.role as AppRole,
     isKaprodi: Boolean(profile.is_kaprodi),
     prodiId: profile.prodi_id ?? null,
+    jabatan: profile.jabatan_struktural ?? null,
   };
 
   await setProfileCookie(user);

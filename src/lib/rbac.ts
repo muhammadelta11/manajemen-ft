@@ -1,10 +1,13 @@
 import type { AppRole } from "@/lib/roles";
 
+export type Jabatan = "dekan" | "wd1" | "wd2" | "wd3" | null;
+
 export type SessionUser = {
   id: string;
   role: AppRole;
   isKaprodi: boolean;
   prodiId: string | null;
+  jabatan: Jabatan;
   name: string;
   email: string;
 };
@@ -70,6 +73,22 @@ export function canAccessPath(user: SessionUser, pathname: string): boolean {
 
 export function canManageSurat(role: AppRole) {
   return role === "super_admin" || role === "admin_arsip";
+}
+
+/** Tata Usaha = Admin Arsip (super_admin boleh untuk administrasi). */
+export function isTU(user: Pick<SessionUser, "role">) {
+  return user.role === "admin_arsip" || user.role === "super_admin";
+}
+
+export function isDekan(user: Pick<SessionUser, "role" | "jabatan">) {
+  return user.role === "pimpinan" && user.jabatan === "dekan";
+}
+
+export function isWakilDekan(user: Pick<SessionUser, "role" | "jabatan">) {
+  return (
+    user.role === "pimpinan" &&
+    (user.jabatan === "wd1" || user.jabatan === "wd2" || user.jabatan === "wd3")
+  );
 }
 
 export function canCreateDisposisi(role: AppRole) {

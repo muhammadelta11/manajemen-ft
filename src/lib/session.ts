@@ -15,6 +15,7 @@ function toSessionUser(p: UserRow): SessionUser {
     role: p.role as AppRole,
     isKaprodi: p.is_kaprodi,
     prodiId: p.prodi_id,
+    jabatan: p.jabatan_struktural,
   };
 }
 
@@ -46,7 +47,7 @@ export const requireUser = cache(async (): Promise<SessionUser> => {
 
   const { data: profile, error } = await supabase
     .from("users")
-    .select("id, nama, email, role, is_kaprodi, prodi_id, is_active")
+    .select("id, nama, email, role, is_kaprodi, prodi_id, jabatan_struktural, is_active")
     .eq("id", userId)
     .maybeSingle();
 
@@ -82,7 +83,7 @@ export const getOptionalUser = cache(async (): Promise<SessionUser | null> => {
 
     const { data: profile } = await supabase
       .from("users")
-      .select("id, nama, email, role, is_kaprodi, prodi_id, is_active")
+      .select("id, nama, email, role, is_kaprodi, prodi_id, jabatan_struktural, is_active")
       .eq("id", session.user.id)
       .maybeSingle();
 

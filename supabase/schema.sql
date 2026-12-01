@@ -9,8 +9,13 @@ create type public.role as enum (
 create type public.jenis_pegawai as enum ('dosen', 'tendik');
 create type public.jabatan_struktural as enum ('dekan', 'wd1', 'wd2', 'wd3');
 create type public.jenis_surat as enum ('masuk', 'keluar');
+-- Status berjenjang:
+--   Surat masuk : menunggu_dekan -> di_wd -> kembali_tu -> selesai/arsip
+--   Surat keluar: draf -> verifikasi_wd -> (revisi) -> pengesahan_dekan -> terbit -> arsip
 create type public.surat_status as enum (
-  'tercatat', 'menunggu_disposisi', 'didisposisi', 'ditindaklanjuti', 'selesai', 'arsip'
+  'menunggu_dekan', 'di_wd', 'kembali_tu',
+  'draf', 'verifikasi_wd', 'revisi', 'pengesahan_dekan', 'terbit',
+  'selesai', 'arsip', 'dibatalkan'
 );
 create type public.disposisi_status as enum (
   'belum', 'proses', 'diteruskan', 'selesai', 'dibatalkan'
@@ -87,11 +92,22 @@ create table public.surat (
   perihal text not null,
   ringkasan text,
   butuh_disposisi boolean not null default false,
+  -- Pelacakan publik (seperti resi): kode unik yang dibagikan ke pemohon
+  kode_tracking text unique,
+  -- Alur berjenjang
+  current_holder_id uuid references public.users(id),   -- pihak yang sedang menangani
+  assigned_wd_id uuid references public.users(id),        -- WD yang ditunjuk Dekan / pemaraf
+  catatan_revisi text,                                     -- catatan revisi terakhir (surat keluar)
+  -- Berkas arsip asli
   file_arsip_key text,
   file_arsip_mime text,
   file_arsip_size int,
   file_arsip_checksum text,
-  status public.surat_status not null default 'tercatat',
+  -- Dokumen bertanda tangan digital (disimpan di DB agar portable di serverless)
+  is_signed boolean not null default false,
+  signed_pdf_base64 text,
+  signed_file_name text,
+  status public.surat_status not null default 'menunggu_dekan',
   created_by uuid not null references public.users(id),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -100,6 +116,38 @@ create table public.surat (
 );
 create index surat_status_idx on public.surat(status);
 create index surat_tanggal_idx on public.surat(tanggal_surat);
+create index surat_holder_idx on public.surat(current_holder_id);
+create index surat_kode_tracking_idx on public.surat(kode_tracking);
+
+-- Jejak pelacakan surat (untuk halaman tracking publik + audit alur)
+create table public.surat_tracking (
+  id uuid primary key default gen_random_uuid(),
+  surat_id uuid not null references public.surat(id) on delete cascade,
+  status public.surat_status,
+  judul text not null,
+  keterangan text,
+  actor_id uuid references public.users(id),
+  actor_nama text,
+  is_public boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index surat_tracking_surat_idx on public.surat_tracking(surat_id, created_at);
+
+-- Tanda tangan / paraf elektronik + hash SHA-256 untuk verifikasi keabsahan
+create table public.surat_signature (
+  id uuid primary key default gen_random_uuid(),
+  surat_id uuid not null references public.surat(id) on delete cascade,
+  token text not null unique,                 -- dipakai pada QR -> /verifikasi/{token}
+  tipe text not null,                         -- 'paraf' | 'tanda_tangan'
+  penanda_user_id uuid not null references public.users(id),
+  penanda_nama text not null,
+  penanda_jabatan text not null,
+  hash_sha256 text not null,                  -- hash dari isi dokumen + identitas penanda
+  payload jsonb not null,
+  is_valid boolean not null default true,
+  signed_at timestamptz not null default now()
+);
+create index surat_signature_surat_idx on public.surat_signature(surat_id);
 
 create table public.disposisi (
   id uuid primary key default gen_random_uuid(),
@@ -200,6 +248,8 @@ alter table public.tahun_akademik enable row level security;
 alter table public.semester enable row level security;
 alter table public.kategori_surat enable row level security;
 alter table public.surat enable row level security;
+alter table public.surat_tracking enable row level security;
+alter table public.surat_signature enable row level security;
 alter table public.disposisi enable row level security;
 alter table public.aktivitas_pegawai enable row level security;
 alter table public.aktivitas_validasi_log enable row level security;
