@@ -109,6 +109,7 @@ async function main() {
 
   console.log("");
   await clearMinioSurat();
+  await clearSupabaseSurat();
 
   const localRoot = process.env.LOCAL_UPLOAD_DIR ?? path.join(process.cwd(), "uploads");
   const localSurat = path.join(localRoot, "surat");
@@ -120,6 +121,33 @@ async function main() {
   }
 
   console.log("\nSelesai. Akun, templat, kategori, dan passkey tetap ada. Siap uji ulang.");
+}
+
+async function listSupabaseKeys(admin, prefix = "") {
+  const { data, error } = await admin.storage.from("surat").list(prefix, { limit: 1000 });
+  if (error) throw error;
+  const keys = [];
+  for (const item of data ?? []) {
+    const pathKey = prefix ? `${prefix}/${item.name}` : item.name;
+    if (item.id === null) keys.push(...(await listSupabaseKeys(admin, pathKey)));
+    else keys.push(pathKey);
+  }
+  return keys;
+}
+
+async function clearSupabaseSurat() {
+  try {
+    const keys = await listSupabaseKeys(admin);
+    if (!keys.length) {
+      console.log("  · Supabase storage surat/: kosong");
+      return;
+    }
+    const { error } = await admin.storage.from("surat").remove(keys);
+    if (error) throw error;
+    console.log(`  ✓ Supabase storage surat/: ${keys.length} objek`);
+  } catch (err) {
+    console.log(`  · Supabase storage: ${err instanceof Error ? err.message : "lewati"}`);
+  }
 }
 
 main().catch((err) => {

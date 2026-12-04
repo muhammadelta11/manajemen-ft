@@ -27,11 +27,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readSigningSession } from "@/lib/sign-session";
 import { PasskeyUnlock } from "@/components/passkey-panel";
-import { QrLayoutPanel } from "@/components/qr-layout-panel";
+import { StampLayoutPanel, type OverlayMark } from "@/components/stamp-layout-panel";
 import { ARAH_ARSIP, arahLabel } from "@/lib/arsip-rak";
 import { usulkanSortir } from "@/lib/sortir-surat";
 import { keperluanLabel, pemohonJenisLabel } from "@/lib/kirim-meta";
-import { parseQrLayout } from "@/lib/dokumen-integritas";
+import { DEFAULT_PARAF_LAYOUT, parseQrLayout } from "@/lib/dokumen-integritas";
+import type { SignPayload } from "@/lib/sign";
 import { ResiKodePanel } from "@/components/resi-kode-panel";
 import type { SuratSignatureRow, SuratTrackingRow } from "@/lib/types";
 
@@ -112,22 +113,41 @@ export default async function SuratDetailPage({
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id);
 
-  let profilSaya: { paraf_mark: string | null; ttd_qr_layout?: unknown } | null = null;
+  let profilSaya: {
+    paraf_mark: string | null;
+    ttd_qr_layout?: unknown;
+    paraf_layout?: unknown;
+  } | null = null;
   {
     const full = await admin
       .from("users")
-      .select("paraf_mark, ttd_qr_layout")
+      .select("paraf_mark, ttd_qr_layout, paraf_layout")
       .eq("id", user.id)
       .maybeSingle();
-    if (full.error && /ttd_qr_layout|schema cache/i.test(full.error.message)) {
+    if (full.error && /ttd_qr_layout|paraf_layout|schema cache/i.test(full.error.message)) {
       const fallback = await admin.from("users").select("paraf_mark").eq("id", user.id).maybeSingle();
       profilSaya = { paraf_mark: (fallback.data?.paraf_mark as string | null) ?? null };
     } else {
-      profilSaya = (full.data as { paraf_mark: string | null; ttd_qr_layout?: unknown } | null) ?? null;
+      profilSaya =
+        (full.data as {
+          paraf_mark: string | null;
+          ttd_qr_layout?: unknown;
+          paraf_layout?: unknown;
+        } | null) ?? null;
     }
   }
   const hasParafMark = Boolean(profilSaya?.paraf_mark);
   const qrLayoutAwal = parseQrLayout(profilSaya?.ttd_qr_layout ?? surat.qr_layout);
+  const parafLayoutAwal = parseQrLayout(profilSaya?.paraf_layout ?? DEFAULT_PARAF_LAYOUT);
+  const parafOverlays: OverlayMark[] = ((signatures as SuratSignatureRow[] | null) ?? [])
+    .filter((s) => s.tipe === "paraf" && s.paraf_image)
+    .map((s) => ({
+      id: s.id,
+      label: s.penanda_jabatan || "Paraf",
+      kind: "paraf" as const,
+      imagePng: s.paraf_image,
+      layout: parseQrLayout((s.payload as SignPayload | null)?.stamp_layout ?? DEFAULT_PARAF_LAYOUT),
+    }));
 
   const disposisiTerakhir = (disposisiRows ?? [])[0] as
     | {
@@ -399,7 +419,7 @@ export default async function SuratDetailPage({
         <section className="rounded-xl border border-emerald-800/20 bg-emerald-50/60 p-5">
           <h2 className="text-lg font-bold text-emerald-900">Dokumen final</h2>
           <p className="mt-1 text-sm text-emerald-900/80">
-            PDF surat ber-QR + lembar pengesahan. Sidik teks tersimpan untuk cek kompresi vs edit.
+            PDF surat asli dengan paraf &amp; QR di halaman yang sama (tanpa lembar tambahan).
           </p>
           <a
             href={`/api/surat/${surat.id}/signed`}
@@ -428,7 +448,11 @@ export default async function SuratDetailPage({
         balasanTerakhirId={balasanList[0]?.id ?? null}
         hasParafMark={hasParafMark}
         qrLayoutAwal={qrLayoutAwal}
+        parafLayoutAwal={parafLayoutAwal}
+        parafMarkPng={profilSaya?.paraf_mark ?? null}
+        parafOverlays={parafOverlays}
         punyaBerkas={Boolean(surat.file_arsip_key)}
+        berkasMime={surat.file_arsip_mime ?? null}
       />
 
       {/* Tanda tangan / paraf */}
@@ -518,7 +542,11 @@ function ActionPanel({
   balasanTerakhirId,
   hasParafMark,
   qrLayoutAwal,
+  parafLayoutAwal,
+  parafMarkPng,
+  parafOverlays,
   punyaBerkas,
+  berkasMime,
 }: {
   status: SuratStatus;
   isMasuk: boolean;
@@ -537,7 +565,11 @@ function ActionPanel({
   balasanTerakhirId: string | null;
   hasParafMark: boolean;
   qrLayoutAwal: ReturnType<typeof parseQrLayout>;
+  parafLayoutAwal: ReturnType<typeof parseQrLayout>;
+  parafMarkPng: string | null;
+  parafOverlays: OverlayMark[];
   punyaBerkas: boolean;
+  berkasMime: string | null;
 }) {
   const dekan = isDekan(user);
   const wd = isWakilDekan(user);
@@ -742,7 +774,7 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Paraf internal</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Paraf adalah coretan kecil Anda, tercetak di area tanda tangan Dekan. Bukan pengesahan.
+          Atur posisi paraf di halaman surat asli. Bukan pengesahan — QR verifikasi ditempel Dekan nanti di halaman yang sama.
         </p>
         {!hasParafMark ? (
           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
@@ -756,27 +788,35 @@ function ActionPanel({
             </p>
           </div>
         ) : null}
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          {hasParafMark ? (
-            <form action={parafWdAction}>
-              {hidden}
-              <p className="mb-2 text-sm text-stone-600">Setujui dan teruskan ke Dekan untuk ditandatangani.</p>
-              <SubmitButton pendingLabel="Memaraf…">Paraf & teruskan ke Dekan</SubmitButton>
-            </form>
-          ) : (
-            <div className="rounded-lg border border-dashed border-stone-300 p-3 text-sm text-stone-500">
-              Tombol paraf aktif setelah tanda paraf disimpan.
-            </div>
-          )}
-          <form action={kembalikanRevisiAction} className="space-y-2">
+        {hasParafMark ? (
+          <form action={parafWdAction} className="mt-4 space-y-4">
             {hidden}
-            <Label htmlFor="catatan">Kembalikan dengan catatan revisi</Label>
-            <Textarea id="catatan" name="catatan" required />
-            <SubmitButton variant="secondary" pendingLabel="Mengirim…">
-              Kembalikan untuk revisi
-            </SubmitButton>
+            <StampLayoutPanel
+              fieldPrefix="paraf"
+              title="Tata letak paraf pada surat"
+              hint="Geser tanda paraf di atas pratinjau halaman asli. Posisi ini yang akan dicap saat Dekan mengesahkan."
+              initial={parafLayoutAwal}
+              suratId={suratId}
+              berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
+              mime={berkasMime}
+              markKind="paraf"
+              markPreviewPng={parafMarkPng}
+            />
+            <SubmitButton pendingLabel="Memaraf…">Paraf & teruskan ke Dekan</SubmitButton>
           </form>
-        </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-dashed border-stone-300 p-3 text-sm text-stone-500">
+            Tombol paraf aktif setelah tanda paraf disimpan.
+          </div>
+        )}
+        <form action={kembalikanRevisiAction} className="mt-4 space-y-2">
+          {hidden}
+          <Label htmlFor="catatan">Kembalikan dengan catatan revisi</Label>
+          <Textarea id="catatan" name="catatan" required />
+          <SubmitButton variant="secondary" pendingLabel="Mengirim…">
+            Kembalikan untuk revisi
+          </SubmitButton>
+        </form>
       </section>
     );
   }
@@ -786,15 +826,24 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Pengesahan & tanda tangan digital</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Atur posisi/ukuran QR pada surat, lalu sahkan dengan passkey. Sistem menyimpan hash berkas +
-          hash teks agar kompresi masih bisa lolos, edit teks tidak.
+          Atur posisi QR di halaman surat asli (paraf WD sudah terlihat). Tanpa halaman tambahan — kedua tanda di dokumen yang sama.
         </p>
         <PasskeyUnlock hasCredential={hasPasskey} expiresAt={passkeyExpires} />
         {passkeyExpires ? (
           <form action={sahkanDekanAction} className="mt-4 space-y-4">
             {hidden}
-            <QrLayoutPanel initial={qrLayoutAwal} />
-            <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR</SubmitButton>
+            <StampLayoutPanel
+              fieldPrefix="qr"
+              title="Tata letak QR pada surat"
+              hint="Pratinjau halaman asli. Paraf yang sudah diatur WD ditampilkan; geser kotak QR agar tidak bertabrakan."
+              initial={qrLayoutAwal}
+              suratId={suratId}
+              berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
+              mime={berkasMime}
+              markKind="qr"
+              overlays={parafOverlays}
+            />
+            <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR + paraf</SubmitButton>
           </form>
         ) : null}
       </section>

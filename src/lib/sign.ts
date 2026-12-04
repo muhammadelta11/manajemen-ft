@@ -23,6 +23,8 @@ export type SignPayload = {
     tipe: "paraf" | "tanda_tangan";
   };
   signed_at: string;
+  /** Tata letak cap pada halaman asli (paraf/QR). */
+  stamp_layout?: QrLayout;
 };
 
 /** Token acak untuk URL verifikasi publik (/verifikasi/{token}). */
@@ -36,7 +38,9 @@ export function newSignatureToken(): string {
  */
 export function computeSignatureHash(payload: SignPayload): string {
   // Serialisasi deterministik (urutan kunci stabil di semua level).
-  return createHash("sha256").update(stableStringify(payload)).digest("hex");
+  // stamp_layout tidak ikut hash agar posisi visual bisa disesuaikan tanpa invalidasi.
+  const { stamp_layout: _layout, ...rest } = payload;
+  return createHash("sha256").update(stableStringify(rest)).digest("hex");
 }
 
 function stableStringify(value: unknown): string {
@@ -56,12 +60,12 @@ export type SignatureLine = {
   signed_at: string;
   /** PNG base64 coretan paraf (hanya untuk tipe paraf). */
   imagePng?: string | null;
+  layout?: QrLayout | null;
 };
 
 /**
- * Hasilkan PDF "Lembar Pengesahan Digital" berisi metadata surat,
- * daftar penanda tangan/paraf, hash, dan QR Code menuju halaman verifikasi.
- * Dibangun dari metadata (bukan menimpa file asli) agar andal untuk semua tipe berkas.
+ * @deprecated Lembar terpisah tidak lagi dipakai — cap di halaman asli.
+ * Tetap diekspor bila ada referensi lama.
  */
 export async function renderPengesahanPdf(input: {
   surat: SignPayload["surat"];
@@ -91,7 +95,6 @@ export async function renderPengesahanPdf(input: {
     color = ink,
   ) => page.drawText(s, { x, y: yy, size, font: f, color });
 
-  // Header
   page.drawRectangle({ x: 0, y: height - 90, width, height: 90, color: deep });
   text("FAKULTAS TEKNIK", margin, height - 42, 16, bold, rgb(1, 1, 1));
   text("Universitas Wahid Hasyim", margin, height - 62, 11, font, rgb(0.85, 0.92, 0.93));
@@ -101,7 +104,6 @@ export async function renderPengesahanPdf(input: {
   text("Dokumen ini disahkan secara elektronik dan dapat diverifikasi keabsahannya.", margin, y, 10, font, muted);
   y -= 30;
 
-  // Metadata surat
   const rows: [string, string][] = [
     ["Jenis Surat", surat.jenis_surat === "masuk" ? "Surat Masuk" : "Surat Keluar"],
     ["Nomor Surat", surat.nomor_surat],
@@ -155,7 +157,6 @@ export async function renderPengesahanPdf(input: {
     y -= 22;
   }
 
-  // QR Code → halaman verifikasi
   const qrDataUrl = await QRCode.toDataURL(verifyUrl, { margin: 1, width: 300 });
   const qrPng = await pdf.embedPng(qrDataUrl);
   const qrSize = 120;
@@ -165,7 +166,6 @@ export async function renderPengesahanPdf(input: {
   text("Pindai untuk verifikasi:", qrX, qrY + qrSize + 14, 9, bold, deep);
   wrapText(page, verifyUrl, qrX - 10, qrY - 6, qrSize + 30, 7, font, muted);
 
-  // Footer
   page.drawLine({ start: { x: margin, y: margin + 20 }, end: { x: width - margin, y: margin + 20 }, thickness: 0.5, color: muted });
   text(
     "Keabsahan dokumen dijamin melalui hash kriptografis SHA-256. Dokumen tercetak tanpa QR yang valid dianggap tidak sah.",
@@ -180,53 +180,85 @@ export async function renderPengesahanPdf(input: {
   return Buffer.from(bytes);
 }
 
+export type StampMark =
+  | { kind: "qr"; verifyUrl: string; layout: QrLayout }
+  | { kind: "paraf"; pngBase64: string; layout: QrLayout };
+
+function resolvePageIndex(pageCount: number, page: number) {
+  if (page < 0) return pageCount - 1;
+  return Math.min(Math.max(0, page), pageCount - 1);
+}
+
+/** Ukuran kotak = sizePct% dari lebar halaman (sama dengan pratinjau). */
+export function layoutToPdfRect(
+  pageWidth: number,
+  pageHeight: number,
+  layout: QrLayout,
+) {
+  const size = (layout.sizePct / 100) * pageWidth;
+  const x = (layout.xPct / 100) * pageWidth;
+  const yFromTop = (layout.yPct / 100) * pageHeight;
+  const y = pageHeight - yFromTop - size;
+  return { x, y, size };
+}
+
+/**
+ * Tempel satu atau lebih tanda (QR / paraf) ke PDF surat asli — tanpa halaman tambahan.
+ */
+export async function stampMarksOnPdf(
+  pdfBytes: Buffer,
+  marks: StampMark[],
+): Promise<Buffer> {
+  if (!marks.length) return pdfBytes;
+  const pdf = await PDFDocument.load(pdfBytes);
+  const pages = pdf.getPages();
+  if (!pages.length) throw new Error("PDF kosong.");
+
+  for (const mark of marks) {
+    const pageIndex = resolvePageIndex(pages.length, mark.layout.page);
+    const page = pages[pageIndex]!;
+    const { width, height } = page.getSize();
+    const { x, y, size } = layoutToPdfRect(width, height, mark.layout);
+
+    if (mark.kind === "qr") {
+      const qrDataUrl = await QRCode.toDataURL(mark.verifyUrl, { margin: 1, width: 400 });
+      const qrPng = await pdf.embedPng(qrDataUrl);
+      page.drawRectangle({
+        x: x - 3,
+        y: y - 3,
+        width: size + 6,
+        height: size + 6,
+        color: rgb(1, 1, 1),
+        opacity: 0.95,
+      });
+      page.drawImage(qrPng, { x, y, width: size, height: size });
+    } else {
+      try {
+        const { makeParafTransparent } = await import("@/lib/paraf-image");
+        const clean = await makeParafTransparent(mark.pngBase64);
+        const png = await pdf.embedPng(Buffer.from(clean, "base64"));
+        const aspect = png.height / Math.max(1, png.width);
+        const drawH = size * aspect;
+        const drawY = height - (mark.layout.yPct / 100) * height - drawH;
+        page.drawImage(png, { x, y: drawY, width: size, height: drawH });
+      } catch {
+        /* gambar paraf rusak diabaikan */
+      }
+    }
+  }
+
+  return Buffer.from(await pdf.save());
+}
+
 /**
  * Tempel QR verifikasi ke PDF surat asli pada posisi/ukuran yang dipilih Dekan.
- * Halaman terakhir dipakai jika layout.page === -1.
  */
 export async function stampQrOnPdf(
   pdfBytes: Buffer,
   verifyUrl: string,
   layout: QrLayout = DEFAULT_QR_LAYOUT,
 ): Promise<Buffer> {
-  const pdf = await PDFDocument.load(pdfBytes);
-  const pages = pdf.getPages();
-  if (!pages.length) throw new Error("PDF kosong.");
-
-  const pageIndex =
-    layout.page < 0
-      ? pages.length - 1
-      : Math.min(Math.max(0, layout.page), pages.length - 1);
-  const page = pages[pageIndex]!;
-  const { width, height } = page.getSize();
-  const short = Math.min(width, height);
-  const size = (layout.sizePct / 100) * short;
-  const x = (layout.xPct / 100) * width;
-  const yFromTop = (layout.yPct / 100) * height;
-  const y = height - yFromTop - size;
-
-  const qrDataUrl = await QRCode.toDataURL(verifyUrl, { margin: 1, width: 400 });
-  const qrPng = await pdf.embedPng(qrDataUrl);
-  page.drawRectangle({
-    x: x - 4,
-    y: y - 4,
-    width: size + 8,
-    height: size + 8,
-    color: rgb(1, 1, 1),
-    opacity: 0.92,
-  });
-  page.drawImage(qrPng, { x, y, width: size, height: size });
-
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  page.drawText("Scan verifikasi FT", {
-    x,
-    y: y - 12,
-    size: Math.max(6, size * 0.08),
-    font,
-    color: rgb(0.05, 0.25, 0.3),
-  });
-
-  return Buffer.from(await pdf.save());
+  return stampMarksOnPdf(pdfBytes, [{ kind: "qr", verifyUrl, layout }]);
 }
 
 function wrapText(
@@ -236,7 +268,7 @@ function wrapText(
   y: number,
   maxWidth: number,
   size: number,
-  font: Awaited<ReturnType<PDFDocument["embedFont"]>>,
+  font: Awaited<ReturnType<typeof PDFDocument.prototype.embedFont>>,
   color: ReturnType<typeof rgb>,
 ) {
   const words = String(value).split(/\s+/);

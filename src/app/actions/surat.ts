@@ -18,12 +18,12 @@ import { sendEmail } from "@/lib/email";
 import {
   computeSignatureHash,
   newSignatureToken,
-  renderPengesahanPdf,
-  stampQrOnPdf,
+  stampMarksOnPdf,
   type SignPayload,
-  type SignatureLine,
+  type StampMark,
 } from "@/lib/sign";
 import {
+  DEFAULT_PARAF_LAYOUT,
   extractCanonicalFromPdf,
   hashFileBuffer,
   parseQrLayout,
@@ -551,6 +551,13 @@ export async function parafWdAction(formData: FormData) {
     throw new Error("Hanya Wakil Dekan yang ditunjuk yang dapat memaraf.");
   }
 
+  const parafLayout = parseQrLayout({
+    page: Number(str(formData.get("parafPage")) || DEFAULT_PARAF_LAYOUT.page),
+    xPct: Number(str(formData.get("parafXPct")) || DEFAULT_PARAF_LAYOUT.xPct),
+    yPct: Number(str(formData.get("parafYPct")) || DEFAULT_PARAF_LAYOUT.yPct),
+    sizePct: Number(str(formData.get("parafSizePct")) || DEFAULT_PARAF_LAYOUT.sizePct),
+  });
+
   const me = await getUserBrief(user.id);
   const signedAt = new Date().toISOString();
   const payload: SignPayload = {
@@ -563,6 +570,7 @@ export async function parafWdAction(formData: FormData) {
       tipe: "paraf",
     },
     signed_at: signedAt,
+    stamp_layout: parafLayout,
   };
 
   const admin = createAdminClient();
@@ -589,6 +597,14 @@ export async function parafWdAction(formData: FormData) {
     paraf_image: parafImage as string,
     signed_at: signedAt,
   });
+
+  const { error: prefParafErr } = await admin
+    .from("users")
+    .update({ paraf_layout: parafLayout })
+    .eq("id", user.id);
+  if (prefParafErr && !/paraf_layout|schema cache/i.test(prefParafErr.message)) {
+    /* non-fatal */
+  }
 
   const dekan = await getDekan();
   await admin
@@ -700,6 +716,7 @@ export async function sahkanDekanAction(formData: FormData) {
       tipe: "tanda_tangan",
     },
     signed_at: signedAt,
+    stamp_layout: qrLayout,
   };
   const hash = computeSignatureHash(payload);
 
@@ -715,57 +732,43 @@ export async function sahkanDekanAction(formData: FormData) {
     signed_at: signedAt,
   });
 
-  // Kumpulkan semua paraf + TTD untuk lembar pengesahan
+  // Paraf + QR dicap ke halaman asli — tanpa lembar tambahan
   const { data: sigs } = await admin
     .from("surat_signature")
     .select("*")
     .eq("surat_id", suratId)
     .order("signed_at", { ascending: true });
 
-  const lines: SignatureLine[] = (sigs as SuratSignatureRow[] | null ?? []).map((s) => ({
-    nama: s.penanda_nama,
-    jabatan: s.penanda_jabatan,
-    tipe: s.tipe,
-    hash: s.hash_sha256,
-    token: s.token,
-    signed_at: s.signed_at,
-    imagePng: s.paraf_image,
-  }));
-
   const verifyUrl = `${await baseUrl()}/verifikasi/${token}`;
-  const lembar = await renderPengesahanPdf({
-    surat: suratPayload(surat),
-    signatures: lines,
-    verifyUrl,
-  });
 
   let isiTeksHash: string | null = null;
   let isiTeksCanonical: string | null = null;
   let fileChecksum = surat.file_arsip_checksum;
-  let signedPdf = lembar;
-  let signedName = `pengesahan-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
+  let signedPdf: Buffer | null = null;
+  let signedName = `surat-bertanda-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
 
   if (surat.file_arsip_key && (surat.file_arsip_mime ?? "").includes("pdf")) {
-    try {
-      const asli = await readStoredFile(surat.file_arsip_key);
-      fileChecksum = hashFileBuffer(asli);
-      const teks = await extractCanonicalFromPdf(asli);
-      isiTeksHash = teks.textHash;
-      isiTeksCanonical = teks.canonical.slice(0, 200_000);
-      const bertanda = await stampQrOnPdf(asli, verifyUrl, qrLayout);
-      // Gabung: surat ber-QR + lembar pengesahan di belakang
-      const gabung = await PDFDocument.create();
-      const a = await PDFDocument.load(bertanda);
-      const b = await PDFDocument.load(lembar);
-      const aPages = await gabung.copyPages(a, a.getPageIndices());
-      aPages.forEach((p) => gabung.addPage(p));
-      const bPages = await gabung.copyPages(b, b.getPageIndices());
-      bPages.forEach((p) => gabung.addPage(p));
-      signedPdf = Buffer.from(await gabung.save());
-      signedName = `surat-bertanda-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
-    } catch {
-      signedPdf = lembar;
+    const asli = await readStoredFile(surat.file_arsip_key);
+    fileChecksum = hashFileBuffer(asli);
+    const teks = await extractCanonicalFromPdf(asli);
+    isiTeksHash = teks.textHash;
+    isiTeksCanonical = teks.canonical.slice(0, 200_000);
+
+    const marks: StampMark[] = [];
+    for (const s of (sigs as SuratSignatureRow[] | null) ?? []) {
+      if (s.tipe !== "paraf" || !s.paraf_image) continue;
+      const pl = parseQrLayout(
+        (s.payload as SignPayload | null)?.stamp_layout ?? DEFAULT_PARAF_LAYOUT,
+      );
+      marks.push({ kind: "paraf", pngBase64: s.paraf_image, layout: pl });
     }
+    marks.push({ kind: "qr", verifyUrl, layout: qrLayout });
+
+    signedPdf = await stampMarksOnPdf(asli, marks);
+  }
+
+  if (!signedPdf) {
+    throw new Error("Berkas PDF surat wajib ada untuk pengesahan tanpa halaman tambahan.");
   }
 
   const updateSurat: Record<string, unknown> = {
@@ -803,7 +806,7 @@ export async function sahkanDekanAction(formData: FormData) {
     status: "terbit",
     judul: "Disahkan & ditandatangani Dekan secara digital",
     keterangan:
-      "QR ditempel pada surat. Hash berkas + hash teks disimpan untuk cek keaslian (tahan kompresi bila teks sama).",
+      "Paraf & QR ditempel pada halaman surat asli (tanpa lembar tambahan). Hash berkas + teks disimpan untuk cek keaslian.",
     actorId: user.id,
     actorNama: user.name,
   });

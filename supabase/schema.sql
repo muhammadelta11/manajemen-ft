@@ -78,6 +78,7 @@ create table public.users (
   is_active boolean not null default true,
   paraf_mark text,
   ttd_qr_layout jsonb,
+  paraf_layout jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

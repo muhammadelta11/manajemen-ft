@@ -4,6 +4,32 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { saveParafMarkAction } from "@/app/actions/paraf";
 import { Button } from "@/components/ui/button";
 
+/** Jadikan piksel hampir putih transparan (agar paraf lama ikut bersih saat simpan ulang). */
+function stripWhiteToAlpha(canvas: HTMLCanvasElement): string {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas.toDataURL("image/png");
+  const { width, height } = canvas;
+  const src = ctx.getImageData(0, 0, width, height);
+  const d = src.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i]!;
+    const g = d[i + 1]!;
+    const b = d[i + 2]!;
+    const a = d[i + 3]!;
+    if (a === 0) continue;
+    // putih / abu sangat terang → transparan
+    if (r >= 240 && g >= 240 && b >= 240) {
+      d[i + 3] = 0;
+    }
+  }
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const octx = out.getContext("2d")!;
+  octx.putImageData(src, 0, 0);
+  return out.toDataURL("image/png");
+}
+
 export function ParafPad({ initialPng }: { initialPng: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
@@ -14,17 +40,19 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: true });
     if (!ctx) return;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#1a1a1a";
     ctx.lineWidth = 2.2;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     if (initialPng) {
       const img = new Image();
-      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.onload = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      };
       img.src = `data:image/png;base64,${initialPng}`;
     }
   }, [initialPng]);
@@ -65,8 +93,7 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     setSaved(false);
   }
 
@@ -75,7 +102,7 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
     if (!canvas) return;
     setError(null);
     setSaved(false);
-    const data = canvas.toDataURL("image/png");
+    const data = stripWhiteToAlpha(canvas);
     start(async () => {
       try {
         await saveParafMarkAction(data);
@@ -89,14 +116,20 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-stone-600">
-        Coret tanda paraf Anda sekali. Tanda ini tercetak kecil di area tanda tangan Dekan pada surat
-        yang Anda paraf, seperti paraf di lembar asli.
+        Coret tanda paraf Anda. Latar transparan — hanya goresan yang dicap ke surat.
       </p>
       <canvas
         ref={canvasRef}
         width={560}
         height={160}
-        className="w-full max-w-xl touch-none rounded-lg border border-stone-300 bg-white"
+        className="w-full max-w-xl touch-none rounded-lg border border-stone-300"
+        style={{
+          backgroundImage:
+            "linear-gradient(45deg,#e7e5e4 25%,transparent 25%),linear-gradient(-45deg,#e7e5e4 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e7e5e4 75%),linear-gradient(-45deg,transparent 75%,#e7e5e4 75%)",
+          backgroundSize: "12px 12px",
+          backgroundPosition: "0 0,0 6px,6px -6px,-6px 0",
+          backgroundColor: "#fafaf9",
+        }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -110,7 +143,7 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
           Ulang
         </Button>
       </div>
-      {saved ? <p className="text-sm text-emerald-800">Paraf tersimpan.</p> : null}
+      {saved ? <p className="text-sm text-emerald-800">Paraf tersimpan (latar transparan).</p> : null}
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
     </div>
   );

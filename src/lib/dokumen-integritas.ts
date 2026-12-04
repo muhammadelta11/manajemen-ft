@@ -1,5 +1,7 @@
 import { createHash } from "crypto";
-import { extractText } from "unpdf";
+import { definePDFJSModule, extractText } from "unpdf";
+
+definePDFJSModule(() => import("unpdf/pdfjs"));
 
 export type TingkatKeaslian =
   | "identik"
@@ -25,7 +27,7 @@ export type QrLayout = {
   xPct: number;
   /** persentase dari atas (0–100) */
   yPct: number;
-  /** ukuran relatif terhadap sisi pendek halaman */
+  /** lebar tanda = sizePct% dari lebar halaman (tinggi QR = sama; paraf mengikuti rasio gambar) */
   sizePct: number;
 };
 
@@ -34,6 +36,13 @@ export const DEFAULT_QR_LAYOUT: QrLayout = {
   xPct: 72,
   yPct: 78,
   sizePct: 14,
+};
+
+export const DEFAULT_PARAF_LAYOUT: QrLayout = {
+  page: -1,
+  xPct: 55,
+  yPct: 72,
+  sizePct: 18,
 };
 
 /** Rapikan teks agar tahan perbedaan spasi/baris/kompresi ringan. */
@@ -83,7 +92,7 @@ export function parseQrLayout(raw: unknown): QrLayout {
     page: Number.isFinite(page) ? Math.trunc(page) : DEFAULT_QR_LAYOUT.page,
     xPct: clamp(Number.isFinite(xPct) ? xPct : DEFAULT_QR_LAYOUT.xPct, 0, 90),
     yPct: clamp(Number.isFinite(yPct) ? yPct : DEFAULT_QR_LAYOUT.yPct, 0, 90),
-    sizePct: clamp(Number.isFinite(sizePct) ? sizePct : DEFAULT_QR_LAYOUT.sizePct, 6, 28),
+    sizePct: clamp(Number.isFinite(sizePct) ? sizePct : DEFAULT_QR_LAYOUT.sizePct, 6, 36),
   };
 }
 

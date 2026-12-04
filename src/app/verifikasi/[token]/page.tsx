@@ -139,7 +139,7 @@ export default async function VerifikasiPage({
                     href={`/api/surat/${row.surat_id}/signed`}
                     className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--brand-deep,#0b3d4a)] text-sm font-semibold text-white"
                   >
-                    Unduh dokumen bertanda (QR + pengesahan)
+                    Unduh dokumen bertanda (paraf + QR)
                   </a>
                   <Link
                     href={`/cek?mode=upload&token=${token}${

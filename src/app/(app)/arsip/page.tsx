@@ -106,13 +106,20 @@ export default async function ArsipPage({
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
-        <h1 className="font-display text-3xl">Arsip surat</h1>
-        <p className="max-w-2xl text-sm text-[var(--muted)]">
-          Surat masuk dan keluar dikelompokkan menurut rak. Rak Kaprodi sudah ada sebagai wadah. Tanda tangan saat
-          ini tetap hanya Dekan.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
+          <h1 className="font-display text-3xl">Arsip surat</h1>
+          <p className="max-w-2xl text-sm text-[var(--muted)]">
+            Surat masuk dan keluar dikelompokkan menurut rak. Backup bulanan tersedia untuk menghemat storage.
+          </p>
+        </div>
+        <Link
+          href="/arsip/backup"
+          className="inline-flex h-11 items-center rounded-xl bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+        >
+          Backup bulanan
+        </Link>
       </div>
 
       <div className="flex gap-2">
@@ -131,6 +138,12 @@ export default async function ArsipPage({
           }`}
         >
           Surat keluar
+        </Link>
+        <Link
+          href="/arsip/backup"
+          className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+        >
+          Backup
         </Link>
       </div>
 

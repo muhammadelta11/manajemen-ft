@@ -194,7 +194,7 @@ async function buildDashboard(user: SessionUser) {
             { label: "Buat surat keluar", desc: "Word → PDF → unggah", href: "/surat/baru?jenis=keluar", icon: "send", tone: "purple" },
             { label: "Meja Surat", desc: "Semua kotak", href: "/surat", icon: "file", tone: "green" },
             { label: "Arsip Surat", desc: "Masuk dan keluar per rak", href: "/arsip", icon: "file", tone: "teal" },
-            { label: "Agenda & Ekspor", desc: "Jadwal dan laporan", href: "/agenda", icon: "calendar", tone: "orange" },
+            { label: "Backup bulanan", desc: "ZIP + lepas storage", href: "/arsip/backup", icon: "calendar", tone: "orange" },
           ]
         : [
             { label: "Pengguna", desc: "Kelola akun", href: "/users", icon: "users", tone: "blue" },

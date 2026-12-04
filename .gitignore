@@ -49,3 +49,6 @@ next-env.d.ts
 # Word lock files
 ~$*.docx
 docs/~$*.docx
+
+# Tesseract language packs (downloaded locally for OCR)
+*.traineddata

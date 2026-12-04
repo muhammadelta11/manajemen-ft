@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectCommand,
+} from "@aws-sdk/client-s3";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { compressBerkas } from "@/lib/compress-berkas";
 
@@ -180,6 +185,38 @@ async function putObject(key: string, buffer: Buffer, mime: string) {
       await writeFile(full, buffer);
     } catch {
       /* mirror lokal opsional */
+    }
+  }
+}
+
+/** Hapus objek berkas dari MinIO / Supabase / disk lokal. */
+export async function deleteStoredFile(key: string): Promise<void> {
+  assertSafeKey(key);
+  const s3 = getS3();
+  if (s3) {
+    await s3.send(
+      new DeleteObjectCommand({
+        Bucket: process.env.MINIO_BUCKET ?? "manajeman-ft",
+        Key: key,
+      }),
+    );
+    return;
+  }
+
+  try {
+    const admin = createAdminClient();
+    await admin.storage.from(SUPABASE_BUCKET).remove([key]);
+  } catch {
+    /* lanjut coba lokal */
+  }
+
+  if (useLocalDisk()) {
+    try {
+      const { unlink } = await import("fs/promises");
+      const { full } = resolveLocalPath(key);
+      await unlink(full);
+    } catch {
+      /* ignore */
     }
   }
 }
