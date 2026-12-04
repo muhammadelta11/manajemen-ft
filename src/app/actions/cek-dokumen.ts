@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   canonicalizeText,
   nilaiIntegritas,
+  textSimilarity,
   type HasilIntegritas,
 } from "@/lib/dokumen-integritas";
 import {
@@ -450,30 +451,9 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Belum bit-identik: bandingkan OCR↔OCR (bukan layer teks Word vs OCR arsip)
-  // agar convert lalu edit huruf terdeteksi, sementara convert murni tetap toleran.
+  // Belum bit-identik: siapkan teks resmi + pilih sidik upload yang paling mirip
+  // (layer teks hasil convert sering lebih stabil daripada OCR ulang halaman).
   if (!matchedSignedPdf && isPdf) {
-    try {
-      const ocrUpload = await extractCanonicalFromPdf(buffer, { ocr: "force" });
-      if (ocrUpload.rawLength > 20) {
-        uploadedTextHash = ocrUpload.textHash;
-        textReadable = true;
-        rawText = ocrUpload.raw || rawText;
-        uploadedCanonical = ocrUpload.canonical;
-      } else if (!uploadedCanonical) {
-        const fallback = await extractCanonicalFromPdf(buffer, { ocr: true });
-        if (fallback.rawLength > 20) {
-          uploadedTextHash = fallback.textHash;
-          textReadable = true;
-          rawText = fallback.raw || rawText;
-          uploadedCanonical = fallback.canonical;
-        }
-      }
-    } catch {
-      /* biarkan */
-    }
-
-    // Sidik resmi: OCR paksa (sekali, lalu disimpan) agar sebanding dengan OCR upload
     if (!expectedText || !expectedCanonical) {
       try {
         let resmiBuf: Buffer | null = null;
@@ -483,7 +463,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
           resmiBuf = Buffer.from(surat.signed_pdf_base64, "base64");
         }
         if (resmiBuf) {
-          const resmi = await extractCanonicalFromPdf(resmiBuf, { ocr: "force" });
+          const resmi = await extractCanonicalFromPdf(resmiBuf, { ocr: true });
           if (resmi.rawLength > 20) {
             expectedText = resmi.textHash;
             expectedCanonical = resmi.canonical;
@@ -501,6 +481,40 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       } catch {
         /* tetap tanpa expectedText */
       }
+    }
+
+    try {
+      const layer = await extractCanonicalFromPdf(buffer, { ocr: false });
+      const ocrUpload = await extractCanonicalFromPdf(buffer, { ocr: "force" });
+      const candidates = [layer, ocrUpload].filter((c) => c.rawLength > 20);
+      if (candidates.length && expectedCanonical) {
+        let best = candidates[0]!;
+        let bestSim = textSimilarity(expectedCanonical, best.canonical);
+        for (let i = 1; i < candidates.length; i++) {
+          const c = candidates[i]!;
+          const s = textSimilarity(expectedCanonical, c.canonical);
+          if (s > bestSim) {
+            best = c;
+            bestSim = s;
+          }
+        }
+        uploadedTextHash = best.textHash;
+        textReadable = true;
+        rawText = best.raw || rawText;
+        uploadedCanonical = best.canonical;
+      } else if (ocrUpload.rawLength > 20) {
+        uploadedTextHash = ocrUpload.textHash;
+        textReadable = true;
+        rawText = ocrUpload.raw || rawText;
+        uploadedCanonical = ocrUpload.canonical;
+      } else if (layer.rawLength > 20) {
+        uploadedTextHash = layer.textHash;
+        textReadable = true;
+        rawText = layer.raw || rawText;
+        uploadedCanonical = layer.canonical;
+      }
+    } catch {
+      /* biarkan */
     }
   }
 

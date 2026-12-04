@@ -236,9 +236,8 @@ export function nilaiIntegritas(input: {
 
   const visual = input.visualDistance ?? null;
   const visualTiny = visual !== null && visual > 0 && visual <= 14;
-  const visualRerender = visual !== null && visual >= 36;
 
-  // Ubahan visual kecil (titik dll) — OCR sering melewatkan, hash gambar menangkapnya
+  // Ubahan visual kecil (titik dll) pada salinan yang masih “mirip halaman resmi”
   if (visualTiny) {
     return {
       tingkat: "teks_berubah",
@@ -281,22 +280,30 @@ export function nilaiIntegritas(input: {
   const expectedCanon = (input.expectedCanonical ?? "").trim();
   const uploadedCanon = (input.uploadedCanonical ?? "").trim();
   if (expectedCanon && uploadedCanon) {
+    const sim = textSimilarity(expectedCanon, uploadedCanon);
+    const chars = charSimilarity(expectedCanon, uploadedCanon);
+    const distTiny = boundedEditDistance(expectedCanon, uploadedCanon, 6);
+    const nearEdits = nearWordEditCount(expectedCanon, uploadedCanon);
+    const exclusive = exclusiveSignificantCount(expectedCanon, uploadedCanon);
     const lenRatio =
       Math.min(expectedCanon.length, uploadedCanon.length) /
       Math.max(expectedCanon.length, uploadedCanon.length);
-    const dist = boundedEditDistance(expectedCanon, uploadedCanon, 28);
-    const sim = textSimilarity(expectedCanon, uploadedCanon);
-    const exclusive = exclusiveSignificantCount(expectedCanon, uploadedCanon);
-    const nearEdits = nearWordEditCount(expectedCanon, uploadedCanon);
-    const chars = charSimilarity(expectedCanon, uploadedCanon);
 
-    // Ubahan kecil / beberapa huruf — termasuk setelah convert (bukan noise OCR massal)
-    if (dist >= 1 && dist <= 24) {
+    // Hampir identik + beda 1–3 karakter + sedikit token beda = titik/1 huruf
+    // (bukan noise OCR convert yang biasanya banyak pasangan kata bergeser)
+    if (
+      distTiny >= 1 &&
+      distTiny <= 3 &&
+      expectedCanon.length >= 60 &&
+      chars >= 0.985 &&
+      nearEdits <= 1 &&
+      exclusive <= 2
+    ) {
       return {
         tingkat: "teks_berubah",
         label: "Tidak sah — ada perubahan teks",
         deskripsi:
-          "Ditemukan perbedaan pada isi teks dibanding dokumen asli (misalnya ubahan huruf/kata). Berkas tidak dianggap salinan sah.",
+          "Ditemukan perbedaan kecil pada isi teks dibanding dokumen asli (misalnya titik atau satu huruf). Berkas tidak dianggap salinan sah.",
         fileCocok: false,
         teksCocok: false,
         teksHash: input.uploadedTextHash,
@@ -304,41 +311,8 @@ export function nilaiIntegritas(input: {
       };
     }
 
-    // Sedikit kata diganti/diedit (1–5 pasangan mirip) → manipulasi, bukan convert murni
-    if (nearEdits >= 1 && nearEdits <= 5 && exclusive <= 12 && lenRatio >= 0.88) {
-      return {
-        tingkat: "teks_berubah",
-        label: "Tidak sah — ada perubahan teks",
-        deskripsi:
-          "Terdeteksi ubahan pada kata/huruf dibanding dokumen resmi (sering terjadi setelah convert lalu diedit). Berkas tidak dianggap salinan sah.",
-        fileCocok: false,
-        teksCocok: false,
-        teksHash: input.uploadedTextHash,
-        fileHash: input.uploadedFileHash,
-      };
-    }
-
-    // Beberapa token berbeda tanpa pasangan mirip = ganti kata
-    if (exclusive >= 1 && exclusive <= 6 && lenRatio >= 0.9 && chars < 0.995) {
-      return {
-        tingkat: "teks_berubah",
-        label: "Tidak sah — ada perubahan teks",
-        deskripsi:
-          "Sebagian kata berbeda dari dokumen resmi. Berkas tidak dianggap salinan sah.",
-        fileCocok: false,
-        teksCocok: false,
-        teksHash: input.uploadedTextHash,
-        fileHash: input.uploadedFileHash,
-      };
-    }
-
-    // Convert/re-render: banyak noise OCR ATAU hampir identik di level karakter
-    const convertNoise =
-      (exclusive > 6 || nearEdits > 5 || chars >= 0.97) &&
-      sim >= TEXT_SIMILARITY_OK &&
-      (visualRerender || visual === null);
-
-    if (convertNoise) {
+    // Token masih mirip → convert/kompres/re-export (OCR scan vs hasil convert selalu “berisik”)
+    if (sim >= TEXT_SIMILARITY_OK && lenRatio >= 0.72) {
       return {
         tingkat: "teks_sah",
         label: "Sah — isi sama, bukan berkas murni",
@@ -346,6 +320,27 @@ export function nilaiIntegritas(input: {
           "Isi dokumen masih sama dengan resmi, tetapi berkas bukan salinan murni 100% (umum pada hasil convert/re-export/OCR). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR.",
         fileCocok: false,
         teksCocok: true,
+        teksHash: input.uploadedTextHash,
+        fileHash: input.uploadedFileHash,
+      };
+    }
+
+    // Beberapa huruf/kata diubah dengan teks masih relatif dekat
+    if (
+      nearEdits >= 1 &&
+      nearEdits <= 4 &&
+      exclusive <= 8 &&
+      lenRatio >= 0.9 &&
+      sim >= 0.7 &&
+      chars >= 0.9
+    ) {
+      return {
+        tingkat: "teks_berubah",
+        label: "Tidak sah — ada perubahan teks",
+        deskripsi:
+          "Terdeteksi ubahan pada kata/huruf dibanding dokumen resmi. Berkas tidak dianggap salinan sah.",
+        fileCocok: false,
+        teksCocok: false,
         teksHash: input.uploadedTextHash,
         fileHash: input.uploadedFileHash,
       };
