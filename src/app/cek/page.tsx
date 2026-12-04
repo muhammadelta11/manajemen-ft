@@ -2,6 +2,8 @@ import Link from "next/link";
 import { CekUploadForm } from "@/components/cek-upload-form";
 import { CekQrScan } from "@/components/cek-qr-scan";
 
+export const instant = false;
+
 export default async function CekKeaslianPage({
   searchParams,
 }: {
