@@ -267,7 +267,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     return {
       found: false,
       pesan:
-        "Surat keluar tidak ditemukan. Unggah PDF bertanda (setelah TTD Dekan), atau isi kode FT-K-… / token QR. Fitur ini memastikan surat yang dikeluarkan fakultas sah (paraf WD + TTD Dekan).",
+        "Surat keluar tidak dikenali dari berkas ini. Unggah PDF yang Anda terima (hasil penerbitan fakultas), atau pindai QR pada surat.",
       integritas: emptyIntegritas(uploadedFileHash, uploadedTextHash, textReadable),
     };
   }

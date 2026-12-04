@@ -13,7 +13,8 @@ const TONE: Record<string, string> = {
   belum_ditandatangani: "text-amber-800",
 };
 
-export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { defaultKode?: string; defaultToken?: string }) {
+/** Penerima cukup unggah PDF surat — tanpa mengetik kode/token. */
+export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
   const [pending, start] = useTransition();
   const [hasil, setHasil] = useState<HasilCekDokumen | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,21 +36,10 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
     <div className="space-y-4">
       <form action={onSubmit} className="space-y-3 rounded-2xl bg-white p-5 shadow-xl">
         <p className="text-sm text-stone-600">
-          Khusus <b>surat keluar</b> yang diterbitkan fakultas. Unggah PDF bertanda untuk memastikan
-          ada <b>paraf WD</b> dan <b>TTD Dekan</b>, serta isi tidak diubah.
+          Unggah <b>PDF surat keluar</b> (file yang Anda terima). Sistem mengenali dari isi/berkas —
+          memastikan paraf WD, TTD Dekan, dan isi tidak diubah.
         </p>
-        <input
-          name="kode"
-          defaultValue={defaultKode}
-          placeholder="Kode FT-K-… (opsional)"
-          className="h-11 w-full rounded-xl border border-stone-200 px-3 text-sm uppercase outline-none"
-        />
-        <input
-          name="token"
-          defaultValue={defaultToken}
-          placeholder="Token dari QR (opsional)"
-          className="h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none"
-        />
+        {hiddenToken ? <input type="hidden" name="token" value={hiddenToken} /> : null}
         <input
           name="berkas"
           type="file"
@@ -58,7 +48,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
           className="block w-full text-sm"
         />
         <SubmitButton pendingLabel="Memeriksa…" disabled={pending}>
-          Cek keabsahan surat keluar
+          Cek keabsahan surat
         </SubmitButton>
       </form>
 
@@ -68,7 +58,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
         <div className="rounded-2xl bg-white p-6 shadow-xl">
           {!hasil.found ? (
             <p className="font-semibold text-rose-700">
-              {hasil.pesan ?? "Surat keluar tidak ditemukan."}
+              {hasil.pesan ?? "Surat keluar tidak dikenali dari berkas ini."}
             </p>
           ) : (
             <>
@@ -77,10 +67,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
               </p>
               <p className="mt-1 text-sm text-stone-600">{hasil.integritas.deskripsi}</p>
               <p className="mt-3 font-medium">{hasil.perihal}</p>
-              <p className="text-sm text-stone-500">
-                {hasil.nomor}
-                {hasil.kodeTracking ? ` · ${hasil.kodeTracking}` : ""}
-              </p>
+              <p className="text-sm text-stone-500">{hasil.nomor}</p>
 
               <ul className="mt-4 space-y-2 rounded-xl bg-stone-50 p-3 text-sm">
                 <li className={hasil.parafOk ? "text-emerald-800" : "text-amber-800"}>

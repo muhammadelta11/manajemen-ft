@@ -142,12 +142,10 @@ export default async function VerifikasiPage({
                     Unduh dokumen bertanda (paraf + QR)
                   </a>
                   <Link
-                    href={`/cek?mode=upload&token=${token}${
-                      suratInfo?.kode_tracking ? `&kode=${suratInfo.kode_tracking}` : ""
-                    }`}
+                    href={`/cek?mode=upload&token=${token}`}
                     className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-stone-300 text-sm font-semibold"
                   >
-                    Bandingkan PDF lain (cek edit/kompres)
+                    Bandingkan dengan upload PDF
                   </Link>
                 </div>
               ) : null}
