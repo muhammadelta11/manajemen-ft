@@ -211,7 +211,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
                     hasil.integritas.teksCocok === true
                       ? "Isi teks sesuai"
                       : hasil.integritas.teksCocok === false
-                        ? "Isi teks diubah"
+                        ? "Isi teks berbeda"
                         : "Isi teks belum terbaca"
                   }
                 />

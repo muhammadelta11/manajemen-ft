@@ -71,6 +71,33 @@ function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }
 
+/**
+ * Kemiripan isi (Dice token) setelah canonicalize.
+ * Dipakai agar hasil convert/OCR tidak langsung dianggap “isi diubah”
+ * selama makna teks masih sangat mirip.
+ */
+export function textSimilarity(a: string, b: string): number {
+  const left = a.trim();
+  const right = b.trim();
+  if (!left && !right) return 1;
+  if (!left || !right) return 0;
+
+  const lenRatio = Math.min(left.length, right.length) / Math.max(left.length, right.length);
+  if (lenRatio < 0.72) return 0;
+
+  const ta = new Set(left.split(/\s+/).filter((t) => t.length > 1));
+  const tb = new Set(right.split(/\s+/).filter((t) => t.length > 1));
+  if (!ta.size && !tb.size) return lenRatio;
+  if (!ta.size || !tb.size) return 0;
+
+  let inter = 0;
+  for (const t of ta) if (tb.has(t)) inter += 1;
+  return (2 * inter) / (ta.size + tb.size);
+}
+
+/** Ambang kemiripan untuk menganggap isi masih sama (tahan noise OCR/convert). */
+export const TEXT_SIMILARITY_OK = 0.84;
+
 export function nilaiIntegritas(input: {
   signed: boolean;
   expectedFileHash: string | null;
@@ -78,6 +105,9 @@ export function nilaiIntegritas(input: {
   uploadedFileHash: string | null;
   uploadedTextHash: string | null;
   textReadable: boolean;
+  /** Teks resmi (canonical) — untuk fuzzy match setelah convert/OCR */
+  expectedCanonical?: string | null;
+  uploadedCanonical?: string | null;
 }): HasilIntegritas {
   if (!input.signed) {
     return {
@@ -135,11 +165,29 @@ export function nilaiIntegritas(input: {
     };
   }
 
+  const expectedCanon = (input.expectedCanonical ?? "").trim();
+  const uploadedCanon = (input.uploadedCanonical ?? "").trim();
+  if (expectedCanon && uploadedCanon) {
+    const sim = textSimilarity(expectedCanon, uploadedCanon);
+    if (sim >= TEXT_SIMILARITY_OK) {
+      return {
+        tingkat: "teks_sah",
+        label: "Sah — isi sama, bukan berkas murni",
+        deskripsi:
+          "Isi dokumen masih sama dengan resmi, tetapi berkas bukan salinan murni 100% (umum pada hasil convert/re-export/OCR). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR.",
+        fileCocok: false,
+        teksCocok: true,
+        teksHash: input.uploadedTextHash,
+        fileHash: input.uploadedFileHash,
+      };
+    }
+  }
+
   return {
     tingkat: "teks_berubah",
-    label: "Tidak sah — sidik teks berbeda",
+    label: "Tidak sah — isi teks berbeda",
     deskripsi:
-      "Sidik teks tidak cocok dengan dokumen asli fakultas. Ini bisa karena isi diubah, atau karena berkas pernah di-convert/re-export sehingga struktur teks berubah. Gunakan PDF asli dari fakultas.",
+      "Isi teks berbeda jauh dari dokumen asli fakultas (bukan sekadar convert ringan). Gunakan PDF asli dari hasil pindai QR.",
     fileCocok: false,
     teksCocok: false,
     teksHash: input.uploadedTextHash,

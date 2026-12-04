@@ -1,7 +1,11 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { nilaiIntegritas, type HasilIntegritas } from "@/lib/dokumen-integritas";
+import {
+  canonicalizeText,
+  nilaiIntegritas,
+  type HasilIntegritas,
+} from "@/lib/dokumen-integritas";
 import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
@@ -39,6 +43,7 @@ type SuratCekRow = {
   file_arsip_checksum: string | null;
   file_arsip_key?: string | null;
   isi_teks_hash: string | null;
+  isi_teks_canonical?: string | null;
   signed_pdf_checksum?: string | null;
   signed_pdf_base64?: string | null;
   kode_tracking?: string | null;
@@ -219,9 +224,9 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   let matchedSignedPdf = false;
 
   const suratSelectFull =
-    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, isi_teks_canonical, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
   const suratSelectBasic =
-    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, isi_teks_canonical, signed_pdf_base64, kode_tracking";
   const probe = await admin.from("surat").select(suratSelectFull).limit(1);
   const hasSignedChecksumCol = !(
     probe.error && /signed_pdf_checksum|schema cache/i.test(probe.error.message)
@@ -422,6 +427,10 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     ? surat.signed_pdf_checksum ?? uploadedFileHash
     : surat.file_arsip_checksum;
   let expectedText = surat.isi_teks_hash;
+  let expectedCanonical = surat.isi_teks_canonical
+    ? canonicalizeText(surat.isi_teks_canonical)
+    : "";
+  let uploadedCanonical = rawText ? canonicalizeText(rawText) : "";
 
   if (surat.signed_pdf_base64) {
     try {
@@ -436,29 +445,31 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Jika belum bit-identik: pastikan ada sidik teks upload + resmi (OCR bila PDF gambar)
+  // Jika belum bit-identik: pastikan ada teks upload + resmi (OCR bila PDF gambar)
   if (!matchedSignedPdf && isPdf) {
-    if (!textReadable || !uploadedTextHash) {
+    if (!textReadable || !uploadedTextHash || !uploadedCanonical) {
       try {
         const ocrTeks = await extractCanonicalFromPdf(buffer, { ocr: true });
         if (ocrTeks.rawLength > 20) {
           uploadedTextHash = ocrTeks.textHash;
           textReadable = true;
           rawText = ocrTeks.raw || rawText;
+          uploadedCanonical = ocrTeks.canonical;
         }
       } catch {
         /* biarkan */
       }
     }
 
-    // Surat gambar sering tanpa isi_teks_hash (TTD tanpa OCR) — hitung dari berkas asli di storage
-    if (!expectedText) {
+    // Surat gambar sering tanpa sidik teks — hitung dari berkas asli di storage
+    if (!expectedText || !expectedCanonical) {
       try {
         if (surat.file_arsip_key) {
           const asli = await readStoredFile(surat.file_arsip_key);
           const resmi = await extractCanonicalFromPdf(asli, { ocr: true });
           if (resmi.rawLength > 20) {
             expectedText = resmi.textHash;
+            expectedCanonical = resmi.canonical;
             await admin
               .from("surat")
               .update({
@@ -472,7 +483,10 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
             Buffer.from(surat.signed_pdf_base64, "base64"),
             { ocr: true },
           );
-          if (resmi.rawLength > 20) expectedText = resmi.textHash;
+          if (resmi.rawLength > 20) {
+            expectedText = resmi.textHash;
+            expectedCanonical = resmi.canonical;
+          }
         }
       } catch {
         /* tetap tanpa expectedText */
@@ -490,6 +504,8 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     uploadedFileHash,
     uploadedTextHash,
     textReadable,
+    expectedCanonical,
+    uploadedCanonical,
   });
 
   const manipulasi = qrAsli && !integritas.fileCocok && integritas.teksCocok === false;
@@ -516,9 +532,9 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       integritas: {
         ...integritas,
         tingkat: "teks_berubah",
-        label: "Tidak sah — isi teks diubah",
+        label: "Tidak sah — isi teks berbeda",
         deskripsi:
-          "QR mengarah ke surat resmi, tetapi isi teks berkas ini berbeda dari dokumen asli fakultas. Berkas tidak valid sebagai bukti keabsahan.",
+          "QR mengarah ke surat resmi, tetapi isi teks berbeda jauh dari dokumen asli (bukan sekadar convert). Berkas tidak valid sebagai bukti keabsahan.",
       },
     };
   }
