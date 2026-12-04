@@ -1,15 +1,35 @@
 import { NextResponse } from "next/server";
-import { requireUser } from "@/lib/session";
+import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readStoredFile } from "@/lib/storage";
+import { decodeProfile, PROFILE_COOKIE } from "@/lib/profile-cookie";
 
 export const instant = false;
+
+/** Auth untuk API berkas — jangan redirect (iframe/PDF viewer akan pecah). */
+async function requireApiUser() {
+  const supabase = await createClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user?.id) return null;
+  const { cookies } = await import("next/headers");
+  const jar = await cookies();
+  const profile = await decodeProfile(jar.get(PROFILE_COOKIE)?.value);
+  if (profile && profile.id === session.user.id) return profile;
+  // Sesi ada tapi cookie profil hilang: tetap izinkan baca berkas (bukan form TTD).
+  return { id: session.user.id };
+}
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  await requireUser();
+  const user = await requireApiUser();
+  if (!user) {
+    return new NextResponse("Silakan login ulang untuk membuka berkas.", { status: 401 });
+  }
+
   const { id } = await params;
   const admin = createAdminClient();
   const { data } = await admin
@@ -44,6 +64,7 @@ export async function GET(
       "Content-Type": mime,
       "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${safeName}"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

@@ -28,6 +28,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { readSigningSession } from "@/lib/sign-session";
 import { PasskeyUnlock } from "@/components/passkey-panel";
 import { StampLayoutPanel, type OverlayMark } from "@/components/stamp-layout-panel";
+import { BerkasPreview } from "@/components/berkas-preview";
 import { ARAH_ARSIP, arahLabel } from "@/lib/arsip-rak";
 import { usulkanSortir } from "@/lib/sortir-surat";
 import { keperluanLabel, pemohonJenisLabel } from "@/lib/kirim-meta";
@@ -269,20 +270,7 @@ export default async function SuratDetailPage({
             </div>
           </div>
           <div className="mt-4 overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
-            {surat.file_arsip_mime?.startsWith("image/") ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={`/api/surat/${surat.id}/berkas`}
-                alt="Berkas surat"
-                className="mx-auto max-h-[70vh] w-auto object-contain"
-              />
-            ) : (
-              <iframe
-                title="Pratinjau berkas surat"
-                src={`/api/surat/${surat.id}/berkas`}
-                className="h-[70vh] w-full bg-white"
-              />
-            )}
+            <BerkasPreview suratId={surat.id} mime={surat.file_arsip_mime} />
           </div>
         </section>
       ) : (

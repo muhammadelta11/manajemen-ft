@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { extractImages, getDocumentProxy } from "unpdf";
-import { requireUser } from "@/lib/session";
+import { definePDFJSModule, extractImages, getDocumentProxy } from "unpdf";
+import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readStoredFile } from "@/lib/storage";
 
 export const instant = false;
+
+definePDFJSModule(() => import("unpdf/pdfjs"));
 
 /**
  * Pratinjau satu halaman surat sebagai PNG (gambar tertanam di PDF kampus).
@@ -14,7 +16,14 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  await requireUser();
+  const supabase = await createClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user?.id) {
+    return new NextResponse("Silakan login ulang.", { status: 401 });
+  }
+
   const { id } = await params;
   const pageParam = Number(new URL(req.url).searchParams.get("page") ?? "0");
 

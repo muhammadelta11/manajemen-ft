@@ -226,32 +226,38 @@ export async function readStoredFile(key: string): Promise<Buffer> {
   assertSafeKey(key);
   const s3 = getS3();
   const bucket = process.env.MINIO_BUCKET ?? "manajeman-ft";
+  const errors: string[] = [];
+
   if (s3) {
-    const out = await s3.send(
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: key,
-      }),
-    );
-    const bytes = await out.Body?.transformToByteArray();
-    if (!bytes) throw new Error("Berkas kosong.");
-    return Buffer.from(bytes);
+    try {
+      const out = await s3.send(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key: key,
+        }),
+      );
+      const bytes = await out.Body?.transformToByteArray();
+      if (!bytes) throw new Error("Berkas kosong di MinIO.");
+      return Buffer.from(bytes);
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : "MinIO gagal");
+      /* lanjut coba Supabase */
+    }
   }
 
   // Coba Supabase dulu, lalu disk lokal (berkas lama sebelum migrasi storage).
   try {
     return await readSupabase(key);
   } catch (supabaseErr) {
+    errors.push(supabaseErr instanceof Error ? supabaseErr.message : "Supabase gagal");
     if (useLocalDisk()) {
       try {
         const { full } = resolveLocalPath(key);
         return await readFile(full);
-      } catch {
-        /* fall through */
+      } catch (localErr) {
+        errors.push(localErr instanceof Error ? localErr.message : "Disk lokal gagal");
       }
     }
-    throw supabaseErr instanceof Error
-      ? supabaseErr
-      : new Error("Berkas surat tidak bisa dibaca.");
+    throw new Error(`Berkas surat tidak bisa dibaca. (${errors.join("; ")})`);
   }
 }
