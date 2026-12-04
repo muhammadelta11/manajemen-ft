@@ -27,7 +27,15 @@ export function PasskeyRegister({ devices }: { devices: { id: string; name: stri
         await finishPasskeyRegisterAction(name, att);
         router.refresh();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Gagal mendaftarkan passkey.");
+        const name = e && typeof e === "object" && "name" in e ? String((e as { name: string }).name) : "";
+        const msg = e instanceof Error ? e.message : String(e ?? "");
+        if (name === "NotAllowedError" || /timed out|not allowed/i.test(msg)) {
+          setError(
+            "Pendaftaran dibatalkan atau gagal. Gunakan HTTPS/domain produksi yang sama saat daftar & pakai, dan jangan tunda konfirmasi Windows Hello.",
+          );
+        } else {
+          setError(msg || "Gagal mendaftarkan passkey.");
+        }
       }
     });
   }
@@ -70,6 +78,25 @@ export function PasskeyUnlock({
   const router = useRouter();
   const open = expiresAt != null && expiresAt > Date.now();
 
+  function explainPasskeyError(e: unknown): string {
+    const name = e && typeof e === "object" && "name" in e ? String((e as { name: string }).name) : "";
+    const msg = e instanceof Error ? e.message : String(e ?? "");
+    if (
+      name === "NotAllowedError" ||
+      /timed out|not allowed|NotAllowedError|privacy-considerations/i.test(msg)
+    ) {
+      return (
+        "Passkey dibatalkan, kedaluwarsa, atau tidak cocok dengan domain ini. " +
+        "Daftarkan ulang di Pengaturan → Passkey pada domain yang sama (lokal dan Vercel beda). " +
+        "Pastikan Windows Hello/sidik jari aktif, lalu coba lagi segera setelah mengklik tombol."
+      );
+    }
+    if (name === "InvalidStateError" || /already registered|excludeCredentials/i.test(msg)) {
+      return "Passkey sudah terdaftar di perangkat ini. Langsung konfirmasi, atau hapus dulu di Pengaturan.";
+    }
+    return msg || "Verifikasi passkey gagal.";
+  }
+
   function onUnlock() {
     setError(null);
     start(async () => {
@@ -79,7 +106,7 @@ export function PasskeyUnlock({
         await finishPasskeyAssertAction(asse);
         router.refresh();
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Verifikasi passkey gagal.");
+        setError(explainPasskeyError(e));
       }
     });
   }

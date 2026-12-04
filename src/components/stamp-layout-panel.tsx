@@ -258,7 +258,8 @@ export function StampLayoutPanel({
 
         {overlays
           .filter((o) => {
-            const oi = o.layout.page < 0 ? pageCount - 1 : o.layout.page;
+            // Tampilkan semua paraf di halaman aktif; page=-1 = halaman terakhir.
+            const oi = o.layout.page < 0 ? Math.max(0, pageCount - 1) : o.layout.page;
             return oi === activePageIndex;
           })
           .map((o) => (
@@ -269,6 +270,7 @@ export function StampLayoutPanel({
               label={o.label}
               imagePng={o.imagePng}
               interactive={false}
+              emphasize
             />
           ))}
 
@@ -360,6 +362,7 @@ function MarkBox({
   imagePng,
   interactive,
   onPointerDown,
+  emphasize = false,
 }: {
   layout: QrLayout;
   kind: "qr" | "paraf";
@@ -367,6 +370,7 @@ function MarkBox({
   imagePng?: string | null;
   interactive: boolean;
   onPointerDown?: (e: React.PointerEvent) => void;
+  emphasize?: boolean;
 }) {
   const style: React.CSSProperties = {
     left: `${layout.xPct}%`,
@@ -376,18 +380,27 @@ function MarkBox({
 
   if (kind === "paraf" && imagePng) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={`data:image/png;base64,${imagePng}`}
-        alt={label}
-        title={interactive ? "Geser untuk memindahkan" : label}
-        onPointerDown={onPointerDown}
-        className={`absolute z-10 object-contain ${
-          interactive ? "cursor-grab active:cursor-grabbing" : "pointer-events-none opacity-90"
+      <div
+        className={`absolute z-10 ${emphasize ? "rounded-sm ring-2 ring-amber-500/70 ring-offset-1" : ""} ${
+          interactive ? "cursor-grab active:cursor-grabbing" : "pointer-events-none"
         }`}
         style={style}
-        draggable={false}
-      />
+        title={interactive ? "Geser untuk memindahkan" : `Paraf: ${label}`}
+        onPointerDown={onPointerDown}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={`data:image/png;base64,${imagePng}`}
+          alt={label}
+          className="h-auto w-full object-contain"
+          draggable={false}
+        />
+        {emphasize ? (
+          <span className="absolute -top-5 left-0 rounded bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            {label}
+          </span>
+        ) : null}
+      </div>
     );
   }
 

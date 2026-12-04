@@ -2,16 +2,46 @@ import { headers, cookies } from "next/headers";
 
 const CHALLENGE_COOKIE = "mft_wa_challenge";
 
+function hostnameFromUrl(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    const u = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    return u.hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * RP ID = hostname tempat passkey didaftarkan.
+ * localhost dan domain Vercel berbeda — passkey tidak bisa saling dipakai.
+ * Opsional: set WEBAUTHN_RP_ID (mis. domain kustom) jika perlu override.
+ */
 export async function webAuthnContext() {
   const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost";
-  const hostname = host.split(":")[0];
+  const hostHeader = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost";
+  const requestHost = hostHeader.split(":")[0]!;
+
+  const configured =
+    process.env.WEBAUTHN_RP_ID?.trim() ||
+    // Hanya pakai APP URL jika host-nya cocok dengan request (hindari bentrok lokal↔Vercel).
+    (() => {
+      const fromEnv =
+        hostnameFromUrl(process.env.AUTH_URL) || hostnameFromUrl(process.env.NEXT_PUBLIC_APP_URL);
+      if (!fromEnv) return null;
+      return requestHost === fromEnv || requestHost.endsWith(`.${fromEnv}`) ? fromEnv : null;
+    })();
+
+  const rpID = configured || requestHost;
   const proto =
-    h.get("x-forwarded-proto") ?? (hostname === "localhost" || hostname === "127.0.0.1" ? "http" : "https");
+    h.get("x-forwarded-proto") ??
+    (requestHost === "localhost" || requestHost === "127.0.0.1" ? "http" : "https");
+
   return {
-    rpID: hostname,
+    rpID,
     rpName: "Manajemen FT",
-    origin: `${proto}://${host}`,
+    origin: `${proto}://${hostHeader}`,
+    requestHost,
   };
 }
 

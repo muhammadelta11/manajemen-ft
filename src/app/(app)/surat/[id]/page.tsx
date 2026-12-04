@@ -814,26 +814,34 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Pengesahan & tanda tangan digital</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Atur posisi QR di halaman surat asli (paraf WD sudah terlihat). Tanpa halaman tambahan — kedua tanda di dokumen yang sama.
+          Paraf WD sudah di atas surat. Atur posisi QR, lalu konfirmasi passkey untuk mengesahkan — tanpa halaman tambahan.
         </p>
-        <PasskeyUnlock hasCredential={hasPasskey} expiresAt={passkeyExpires} />
-        {passkeyExpires ? (
-          <form action={sahkanDekanAction} className="mt-4 space-y-4">
-            {hidden}
-            <StampLayoutPanel
-              fieldPrefix="qr"
-              title="Tata letak QR pada surat"
-              hint="Pratinjau halaman asli. Paraf yang sudah diatur WD ditampilkan; geser kotak QR agar tidak bertabrakan."
-              initial={qrLayoutAwal}
-              suratId={suratId}
-              berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
-              mime={berkasMime}
-              markKind="qr"
-              overlays={parafOverlays}
-            />
+        <form action={sahkanDekanAction} className="mt-4 space-y-4">
+          {hidden}
+          <StampLayoutPanel
+            fieldPrefix="qr"
+            title="Tata letak QR pada surat"
+            hint={
+              parafOverlays.length
+                ? `Paraf WD (${parafOverlays.map((o) => o.label).join(", ")}) terlihat di pratinjau. Geser kotak QR agar tidak bertabrakan.`
+                : "Belum ada paraf WD pada surat ini. Tetap bisa tempel QR."
+            }
+            initial={qrLayoutAwal}
+            suratId={suratId}
+            berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
+            mime={berkasMime}
+            markKind="qr"
+            overlays={parafOverlays}
+          />
+          <PasskeyUnlock hasCredential={hasPasskey} expiresAt={passkeyExpires} />
+          {passkeyExpires ? (
             <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR + paraf</SubmitButton>
-          </form>
-        ) : null}
+          ) : (
+            <p className="text-sm text-amber-800">
+              Konfirmasi passkey di atas dulu — baru tombol pengesahan aktif.
+            </p>
+          )}
+        </form>
       </section>
     );
   }
