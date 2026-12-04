@@ -14,13 +14,32 @@ export async function GET(request: Request) {
 
   const stream = new ReadableStream({
     start(controller) {
-      const send = (event: string, data: unknown) => {
+      let poll: ReturnType<typeof setInterval> | null = null;
+      let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+      const safeClose = () => {
         if (closed) return;
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        closed = true;
+        if (poll) clearInterval(poll);
+        if (heartbeat) clearInterval(heartbeat);
+        try {
+          controller.close();
+        } catch {
+          /* sudah ditutup / koneksi putus */
+        }
+      };
+
+      const send = (event: string, data: unknown) => {
+        if (closed || request.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          safeClose();
+        }
       };
 
       const tick = async () => {
-        if (closed) return;
+        if (closed || request.signal.aborted) return;
         try {
           const admin = createAdminClient();
           const { count } = await admin
@@ -49,24 +68,17 @@ export async function GET(request: Request) {
       send("connected", { ok: true });
       void tick();
 
-      const poll = setInterval(() => void tick(), 8000);
-      const heartbeat = setInterval(() => {
-        if (closed) return;
-        controller.enqueue(encoder.encode(`: ping\n\n`));
+      poll = setInterval(() => void tick(), 8000);
+      heartbeat = setInterval(() => {
+        if (closed || request.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(`: ping\n\n`));
+        } catch {
+          safeClose();
+        }
       }, 15000);
 
-      const onAbort = () => {
-        closed = true;
-        clearInterval(poll);
-        clearInterval(heartbeat);
-        try {
-          controller.close();
-        } catch {
-          /* ignore */
-        }
-      };
-
-      request.signal.addEventListener("abort", onAbort);
+      request.signal.addEventListener("abort", safeClose);
     },
     cancel() {
       closed = true;

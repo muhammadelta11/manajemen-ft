@@ -1,6 +1,8 @@
-/* Manajemen FT — service worker (PWA + Web Push) */
-const CACHE = "mft-shell-v2";
-const PRECACHE = ["/", "/login", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+/* Manajemen FT — service worker (PWA + Web Push)
+ * Jangan cache dokumen navigasi / RSC — itu memicu refresh loop di Next.js App Router.
+ */
+const CACHE = "mft-shell-v3";
+const PRECACHE = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -27,34 +29,28 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Biarkan network murni: halaman app, RSC, API, Next assets, auth
   if (
+    req.mode === "navigate" ||
+    req.headers.get("accept")?.includes("text/html") ||
     url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/_next/") ||
     url.pathname.startsWith("/login") ||
-    url.searchParams.has("_rsc")
+    url.searchParams.has("_rsc") ||
+    url.searchParams.has("__next")
   ) {
     return;
   }
 
-  if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req).then((r) => r || caches.match("/login"))),
-    );
-    return;
-  }
-
+  // Hanya cache aset statis ringan (ikon / manifest)
   if (url.pathname.startsWith("/icons/") || url.pathname.endsWith(".webmanifest")) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
         return fetch(req).then((res) => {
+          if (!res.ok) return res;
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          void caches.open(CACHE).then((c) => c.put(req, copy));
           return res;
         });
       }),
@@ -93,7 +89,17 @@ self.addEventListener("notificationclick", (event) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
         if ("focus" in client) {
-          client.navigate(target);
+          if (typeof client.navigate === "function") {
+            try {
+              const cur = new URL(client.url);
+              const next = new URL(target, self.location.origin);
+              if (cur.pathname !== next.pathname || cur.search !== next.search) {
+                void client.navigate(target);
+              }
+            } catch {
+              void client.navigate(target);
+            }
+          }
           return client.focus();
         }
       }

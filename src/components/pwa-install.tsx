@@ -22,6 +22,26 @@ function isStandalone() {
 export function PwaRegister() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
+
+    const host = location.hostname;
+    const isLocal = host === "localhost" || host === "127.0.0.1";
+
+    // Di local: jangan pasang SW (sering bikin refresh loop dengan Next HMR).
+    // Bersihkan SW lama bila masih terpasang dari uji sebelumnya.
+    if (isLocal) {
+      void navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) void reg.unregister();
+      });
+      if (typeof caches !== "undefined") {
+        void caches.keys().then((keys) => {
+          for (const key of keys) {
+            if (key.startsWith("mft-shell")) void caches.delete(key);
+          }
+        });
+      }
+      return;
+    }
+
     const register = () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         /* ignore */
