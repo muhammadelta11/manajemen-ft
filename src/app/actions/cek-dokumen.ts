@@ -6,10 +6,13 @@ import {
   type HasilIntegritas,
 } from "@/lib/dokumen-integritas";
 import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
 import type { SuratSignatureRow } from "@/lib/types";
+
+const CEK_MAX_BYTES = 8 * 1024 * 1024;
 
 export type HasilCekDokumen = {
   found: boolean;
@@ -154,7 +157,7 @@ function pickBestCandidate(candidates: SuratCekRow[], uploadedFileHash: string):
   return { surat: null, matchedSignedPdf: false };
 }
 
-/** Unggah PDF lalu bandingkan hash berkas + hash teks dengan dokumen saat TTD. */
+/** Unggah PDF lalu bandingkan hash berkas dengan dokumen resmi yang diterbitkan. */
 export async function cekDokumenUploadAction(formData: FormData): Promise<HasilCekDokumen> {
   const file = formData.get("berkas");
   const kode = String(formData.get("kode") ?? "")
@@ -172,6 +175,21 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       textReadable,
     });
 
+  const ip = await clientIp();
+  try {
+    assertRateLimit(`cek:${ip}`, {
+      limit: 8,
+      windowMs: 10 * 60 * 1000,
+      message: "Terlalu banyak pemeriksaan. Coba lagi beberapa menit lagi.",
+    });
+  } catch (err) {
+    return {
+      found: false,
+      pesan: err instanceof Error ? err.message : "Terlalu banyak permintaan.",
+      integritas: emptyIntegritas(null, null, false),
+    };
+  }
+
   if (!(file instanceof File) || file.size === 0) {
     return {
       found: false,
@@ -180,7 +198,33 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     };
   }
 
+  if (file.size > CEK_MAX_BYTES) {
+    return {
+      found: false,
+      pesan: "Berkas terlalu besar (maks. 8 MB).",
+      integritas: emptyIntegritas(null, null, false),
+    };
+  }
+
   const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.length > CEK_MAX_BYTES) {
+    return {
+      found: false,
+      pesan: "Berkas terlalu besar (maks. 8 MB).",
+      integritas: emptyIntegritas(null, null, false),
+    };
+  }
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+    const looksPdf =
+      (file.type || "").includes("pdf") || file.name.toLowerCase().endsWith(".pdf");
+    if (looksPdf) {
+      return {
+        found: false,
+        pesan: "Berkas bukan PDF yang valid.",
+        integritas: emptyIntegritas(null, null, false),
+      };
+    }
+  }
   const uploadedFileHash = hashFileBuffer(buffer);
   let uploadedTextHash: string | null = null;
   let textReadable = false;

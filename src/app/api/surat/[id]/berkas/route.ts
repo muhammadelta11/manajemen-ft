@@ -1,45 +1,47 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readStoredFile } from "@/lib/storage";
-import { decodeProfile, PROFILE_COOKIE } from "@/lib/profile-cookie";
+import { requireApiSessionUser } from "@/lib/api-auth";
+import { canReadSuratBerkas } from "@/lib/surat-access";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 
 export const instant = false;
-
-/** Auth untuk API berkas — jangan redirect (iframe/PDF viewer akan pecah). */
-async function requireApiUser() {
-  const supabase = await createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session?.user?.id) return null;
-  const { cookies } = await import("next/headers");
-  const jar = await cookies();
-  const profile = await decodeProfile(jar.get(PROFILE_COOKIE)?.value);
-  if (profile && profile.id === session.user.id) return profile;
-  // Sesi ada tapi cookie profil hilang: tetap izinkan baca berkas (bukan form TTD).
-  return { id: session.user.id };
-}
 
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const user = await requireApiUser();
+  const user = await requireApiSessionUser();
   if (!user) {
     return new NextResponse("Silakan login ulang untuk membuka berkas.", { status: 401 });
+  }
+
+  try {
+    assertRateLimit(`berkas:${user.id}:${await clientIp()}`, {
+      limit: 60,
+      windowMs: 10 * 60 * 1000,
+      message: "Terlalu banyak unduhan berkas.",
+    });
+  } catch (err) {
+    return new NextResponse(err instanceof Error ? err.message : "Terlalu banyak permintaan.", {
+      status: 429,
+    });
   }
 
   const { id } = await params;
   const admin = createAdminClient();
   const { data } = await admin
     .from("surat")
-    .select("file_arsip_key, file_arsip_mime, perihal, deleted_at")
+    .select("file_arsip_key, file_arsip_mime, perihal, deleted_at, assigned_wd_id, created_by")
     .eq("id", id)
     .maybeSingle();
 
   if (!data || data.deleted_at || !data.file_arsip_key) {
     return new NextResponse("Berkas surat tidak ditemukan.", { status: 404 });
+  }
+
+  if (!canReadSuratBerkas(user, data)) {
+    return new NextResponse("Anda tidak berwenang membuka berkas ini.", { status: 403 });
   }
 
   let buffer: Buffer;
@@ -56,7 +58,11 @@ export async function GET(
 
   const mime = data.file_arsip_mime || "application/octet-stream";
   const download = new URL(req.url).searchParams.get("unduh") === "1";
-  const ext = mime.includes("png") ? "png" : mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : "pdf";
+  const ext = mime.includes("png")
+    ? "png"
+    : mime.includes("jpeg") || mime.includes("jpg")
+      ? "jpg"
+      : "pdf";
   const safeName = `${(data.perihal || "surat").replace(/[^\w\s.-]/g, "").slice(0, 60) || "surat"}.${ext}`;
 
   return new NextResponse(new Uint8Array(buffer), {

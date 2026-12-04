@@ -3,6 +3,9 @@
 import { definePDFJSModule, extractImages, extractText, getDocumentProxy } from "unpdf";
 import { createWorker } from "tesseract.js";
 import { parseSuratText, type SuratDraft } from "@/lib/surat-extract";
+import { requireUser } from "@/lib/session";
+import { isTU } from "@/lib/rbac";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 
 // Pakai build serverless bawaan unpdf — jangan biarkan pdfjs-dist npm mengacaukan OCR.
 definePDFJSModule(() => import("unpdf/pdfjs"));
@@ -18,6 +21,23 @@ const EMPTY: SuratDraft = {
 
 /** Baca berkas surat dan usulkan isian formulir. Gagal baca tidak menghalangi input manual. */
 export async function bacaSuratAction(formData: FormData): Promise<SuratDraft> {
+  const user = await requireUser();
+  if (!isTU(user)) {
+    return { ...EMPTY, catatan: "Hanya Tata Usaha yang dapat memakai baca otomatis." };
+  }
+  try {
+    assertRateLimit(`baca-surat:${user.id}:${await clientIp()}`, {
+      limit: 20,
+      windowMs: 10 * 60 * 1000,
+      message: "Terlalu banyak pembacaan OCR. Coba lagi nanti.",
+    });
+  } catch (err) {
+    return {
+      ...EMPTY,
+      catatan: err instanceof Error ? err.message : "Terlalu banyak permintaan.",
+    };
+  }
+
   const file = formData.get("berkas");
   if (!(file instanceof File) || file.size === 0) {
     return { ...EMPTY, catatan: "Berkas kosong." };

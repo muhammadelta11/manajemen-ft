@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { statusPublicLabel } from "@/lib/surat-flow";
 import type { SuratTrackingRow } from "@/lib/types";
 import { PublicHomeLink } from "@/components/public-home-link";
+import { clientIp, tryRateLimit } from "@/lib/rate-limit";
 
 export const instant = false;
 
@@ -26,26 +27,37 @@ export default async function LacakPage({
   let surat: SuratLite | null = null;
   let events: SuratTrackingRow[] = [];
   let notFound = false;
+  let rateLimited = false;
 
   if (code) {
-    const admin = createAdminClient();
-    const { data } = await admin
-      .from("surat")
-      .select("id, nomor_surat, perihal, jenis_surat, status, tanggal_surat, kode_tracking")
-      .eq("kode_tracking", code)
-      .is("deleted_at", null)
-      .maybeSingle();
-    surat = data as SuratLite | null;
-    if (surat) {
-      const { data: tr } = await admin
-        .from("surat_tracking")
-        .select("*")
-        .eq("surat_id", surat.id)
-        .eq("is_public", true)
-        .order("created_at", { ascending: false });
-      events = (tr as SuratTrackingRow[] | null) ?? [];
+    const ip = await clientIp();
+    if (
+      !tryRateLimit(`lacak:${ip}`, {
+        limit: 30,
+        windowMs: 10 * 60 * 1000,
+      })
+    ) {
+      rateLimited = true;
     } else {
-      notFound = true;
+      const admin = createAdminClient();
+      const { data } = await admin
+        .from("surat")
+        .select("id, nomor_surat, perihal, jenis_surat, status, tanggal_surat, kode_tracking")
+        .eq("kode_tracking", code)
+        .is("deleted_at", null)
+        .maybeSingle();
+      surat = data as SuratLite | null;
+      if (surat) {
+        const { data: tr } = await admin
+          .from("surat_tracking")
+          .select("*")
+          .eq("surat_id", surat.id)
+          .eq("is_public", true)
+          .order("created_at", { ascending: false });
+        events = (tr as SuratTrackingRow[] | null) ?? [];
+      } else {
+        notFound = true;
+      }
     }
   }
 
@@ -76,6 +88,15 @@ export default async function LacakPage({
             Lacak
           </button>
         </form>
+
+        {rateLimited ? (
+          <div className="mt-5 rounded-2xl bg-white p-6 text-center shadow-xl">
+            <p className="font-semibold text-amber-800">Terlalu banyak pencarian</p>
+            <p className="mt-1 text-sm text-stone-600">
+              Coba lagi beberapa menit lagi.
+            </p>
+          </div>
+        ) : null}
 
         {notFound ? (
           <div className="mt-5 rounded-2xl bg-white p-6 text-center shadow-xl">

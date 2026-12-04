@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { definePDFJSModule, extractImages, getDocumentProxy } from "unpdf";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { readStoredFile } from "@/lib/storage";
+import { requireApiSessionUser } from "@/lib/api-auth";
+import { canReadSuratBerkas } from "@/lib/surat-access";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 
 export const instant = false;
 
@@ -16,12 +18,21 @@ export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const supabase = await createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session?.user?.id) {
+  const user = await requireApiSessionUser();
+  if (!user) {
     return new NextResponse("Silakan login ulang.", { status: 401 });
+  }
+
+  try {
+    assertRateLimit(`halaman:${user.id}:${await clientIp()}`, {
+      limit: 90,
+      windowMs: 10 * 60 * 1000,
+      message: "Terlalu banyak pratinjau halaman.",
+    });
+  } catch (err) {
+    return new NextResponse(err instanceof Error ? err.message : "Terlalu banyak permintaan.", {
+      status: 429,
+    });
   }
 
   const { id } = await params;
@@ -30,12 +41,16 @@ export async function GET(
   const admin = createAdminClient();
   const { data } = await admin
     .from("surat")
-    .select("file_arsip_key, file_arsip_mime, deleted_at")
+    .select("file_arsip_key, file_arsip_mime, deleted_at, assigned_wd_id, created_by")
     .eq("id", id)
     .maybeSingle();
 
   if (!data || data.deleted_at || !data.file_arsip_key) {
     return new NextResponse("Berkas tidak ditemukan.", { status: 404 });
+  }
+
+  if (!canReadSuratBerkas(user, data)) {
+    return new NextResponse("Anda tidak berwenang membuka pratinjau ini.", { status: 403 });
   }
 
   let buffer: Buffer;
@@ -53,6 +68,7 @@ export async function GET(
         "Content-Type": mime,
         "Cache-Control": "private, max-age=60",
         "X-Page-Count": "1",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -81,11 +97,11 @@ export async function GET(
           "Cache-Control": "private, max-age=60",
           "X-Page-Count": String(pageCount),
           "X-Page-Index": String(pageIndex),
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
 
-    // PDF berteks tanpa gambar besar — klien pakai iframe PDF
     return new NextResponse(null, {
       status: 204,
       headers: {

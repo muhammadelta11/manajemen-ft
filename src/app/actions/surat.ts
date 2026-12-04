@@ -82,6 +82,8 @@ export async function cekNomorDuplikatAction(
   tanggalSurat?: string,
   excludeId?: string,
 ): Promise<{ duplikat: boolean; pesan: string }> {
+  const user = await requireUser();
+  if (!isTU(user)) return { duplikat: false, pesan: "" };
   const nomor = nomorSurat.trim();
   if (!nomor) return { duplikat: false, pesan: "" };
   const tahun = tanggalSurat ? new Date(tanggalSurat).getFullYear() : new Date().getFullYear();

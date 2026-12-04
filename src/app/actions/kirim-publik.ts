@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { storeCheckedFile } from "@/lib/storage";
 import { inspectPublicSuratFile } from "@/lib/surat-upload";
 import { notifyUsers } from "@/lib/notifications";
@@ -9,23 +8,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { generateKodeTracking, logTracking } from "@/lib/tracking";
 import { bersihkanPengirim } from "@/lib/pengirim-filter";
 import { keperluanLabel, pemohonJenisLabel, usulkanArahDariTujuan } from "@/lib/kirim-meta";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 
 function str(value: FormDataEntryValue | null, max: number) {
   const text = String(value ?? "").replace(/[\0\r\n]/g, " ").trim();
   return text.slice(0, max);
-}
-
-const recent = new Map<string, number[]>();
-
-function assertRate(ip: string) {
-  const now = Date.now();
-  const windowMs = 10 * 60 * 1000;
-  const stamps = (recent.get(ip) ?? []).filter((stamp) => now - stamp < windowMs);
-  if (stamps.length >= 6) {
-    throw new Error("Terlalu banyak kiriman dari jaringan ini. Coba lagi beberapa menit lagi.");
-  }
-  stamps.push(now);
-  recent.set(ip, stamps);
 }
 
 /** Pemohon mengirim softfile lewat aplikasi. Masuk antrean TU, belum ke Dekan. */
@@ -52,9 +39,12 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
     throw new Error("Lampirkan softfile surat (PDF, JPG, atau PNG).");
   }
 
-  const headerStore = await headers();
-  const ip = headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() || "lokal";
-  assertRate(ip);
+  const ip = await clientIp();
+  assertRateLimit(`kirim:${ip}`, {
+    limit: 6,
+    windowMs: 10 * 60 * 1000,
+    message: "Terlalu banyak kiriman dari jaringan ini. Coba lagi beberapa menit lagi.",
+  });
 
   const checked = await inspectPublicSuratFile(file);
   const admin = createAdminClient();

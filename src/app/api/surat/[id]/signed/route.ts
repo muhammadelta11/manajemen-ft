@@ -1,11 +1,24 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { contentDisposition, fileNameFromPerihal } from "@/lib/utils";
+import { assertRateLimit, clientIp } from "@/lib/rate-limit";
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  try {
+    assertRateLimit(`signed:${await clientIp()}`, {
+      limit: 40,
+      windowMs: 10 * 60 * 1000,
+      message: "Terlalu banyak unduhan. Coba lagi nanti.",
+    });
+  } catch (err) {
+    return new NextResponse(err instanceof Error ? err.message : "Terlalu banyak permintaan.", {
+      status: 429,
+    });
+  }
+
   const { id } = await params;
   const admin = createAdminClient();
   const { data } = await admin
