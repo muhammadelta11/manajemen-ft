@@ -141,7 +141,9 @@ async function loadTuJenis(
         sortir: semua.filter((s) => s.status === "menunggu_tu" || s.status === "valid_tu").length,
         kirim: semua.filter((s) => s.kanal === "aplikasi").length,
         scan: semua.filter((s) => s.kanal === "hardcopy").length,
-      },
+        proses: 0,
+        selesai: 0,
+      } satisfies Record<string, number>,
       rows: (list ?? []) as TuSuratRow[],
     };
   }
@@ -161,9 +163,12 @@ async function loadTuJenis(
     filter,
     counts: {
       semua: semua.length,
+      sortir: 0,
+      kirim: 0,
+      scan: 0,
       proses: semua.filter((s) => (KELUAR_PROSES as readonly string[]).includes(s.status)).length,
       selesai: semua.filter((s) => (KELUAR_SELESAI as readonly string[]).includes(s.status)).length,
-    },
+    } satisfies Record<string, number>,
     rows: (list ?? []) as TuSuratRow[],
   };
 }

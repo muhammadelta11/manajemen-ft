@@ -62,7 +62,7 @@ export type MftQuickAction = {
   desc: string;
   href: string;
   tone: "blue" | "green" | "purple" | "orange" | "teal";
-  icon: "plus" | "file" | "send" | "calendar" | "bell" | "users" | "book" | "check";
+  icon: "plus" | "file" | "send" | "calendar" | "bell" | "users" | "book" | "check" | "clipboard";
 };
 
 type ShellProps = {

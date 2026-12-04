@@ -149,10 +149,11 @@ export async function storeFile(
 }
 
 function resolveLocalPath(key: string) {
-  const root = process.env.LOCAL_UPLOAD_DIR ?? path.join(process.cwd(), "uploads");
-  const full = path.join(root, key);
-  const resolvedRoot = path.resolve(root);
-  const resolvedFull = path.resolve(full);
+  // uploads/ hanya dipakai di development lokal — abaikan tracing Turbopack/Vercel.
+  const root = process.env.LOCAL_UPLOAD_DIR ?? path.join(/*turbopackIgnore: true*/ process.cwd(), "uploads");
+  const full = path.join(/*turbopackIgnore: true*/ root, key);
+  const resolvedRoot = path.resolve(/*turbopackIgnore: true*/ root);
+  const resolvedFull = path.resolve(/*turbopackIgnore: true*/ full);
   if (!resolvedFull.startsWith(resolvedRoot + path.sep)) {
     throw new Error("Lokasi penyimpanan tidak valid.");
   }
@@ -253,7 +254,7 @@ export async function readStoredFile(key: string): Promise<Buffer> {
     if (useLocalDisk()) {
       try {
         const { full } = resolveLocalPath(key);
-        return await readFile(full);
+        return await readFile(/*turbopackIgnore: true*/ full);
       } catch (localErr) {
         errors.push(localErr instanceof Error ? localErr.message : "Disk lokal gagal");
       }
