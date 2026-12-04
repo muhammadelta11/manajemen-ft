@@ -66,7 +66,12 @@ export type MftQuickAction = {
 };
 
 type ShellProps = {
-  user: { name: string; role: AppRole; isKaprodi: boolean };
+  user: {
+    name: string;
+    role: AppRole;
+    isKaprodi: boolean;
+    jabatan?: "dekan" | "wd1" | "wd2" | "wd3" | null;
+  };
   unreadCount?: number;
   children: React.ReactNode;
 };
@@ -83,9 +88,17 @@ const iconMap = {
   book: BookOpen,
 } as const;
 
-function roleLabel(role: AppRole, isKaprodi: boolean) {
+function roleLabel(
+  role: AppRole,
+  isKaprodi: boolean,
+  jabatan?: "dekan" | "wd1" | "wd2" | "wd3" | null,
+) {
   if (role === "admin_arsip") return "Administrator";
   if (role === "pegawai" && isKaprodi) return "Kaprodi";
+  if (role === "pimpinan" && jabatan === "dekan") return "Dekan";
+  if (role === "pimpinan" && jabatan === "wd1") return "Wakil Dekan I";
+  if (role === "pimpinan" && jabatan === "wd2") return "Wakil Dekan II";
+  if (role === "pimpinan" && jabatan === "wd3") return "Wakil Dekan III";
   const map: Record<AppRole, string> = {
     super_admin: "Super Admin",
     admin_arsip: "Administrator",
@@ -96,7 +109,11 @@ function roleLabel(role: AppRole, isKaprodi: boolean) {
   return map[role];
 }
 
-function navFor(role: AppRole, isKaprodi: boolean) {
+function navFor(
+  role: AppRole,
+  isKaprodi: boolean,
+  jabatan?: "dekan" | "wd1" | "wd2" | "wd3" | null,
+) {
   const base = [
     { label: "Beranda", href: "/dashboard", icon: LayoutDashboard },
     { label: "Notifikasi", href: "/notifikasi", icon: Bell },
@@ -134,6 +151,14 @@ function navFor(role: AppRole, isKaprodi: boolean) {
       { label: "Pengaturan", href: "/profil", icon: Settings },
     ];
   }
+  if (role === "pimpinan" && jabatan === "dekan") {
+    return [
+      ...base,
+      { label: "Surat", href: "/surat", icon: FileText },
+      { label: "Arsip", href: "/arsip", icon: Archive },
+      { label: "Profil", href: "/profil", icon: UserRound },
+    ];
+  }
   if (role === "pimpinan") {
     return [
       ...base,
@@ -162,12 +187,14 @@ export function ManajemenFTHome({
   quickActions,
   activities,
   attentionText = "Disposisi belum selesai — pantau segera",
+  attentionHref = "/disposisi",
 }: {
   primaryCta?: string;
   stats: MftStat[];
   quickActions: MftQuickAction[];
   activities: MftActivity[];
   attentionText?: string;
+  attentionHref?: string;
 }) {
   return (
     <>
@@ -371,7 +398,7 @@ export function ManajemenFTHome({
               <strong>Perlu perhatian</strong>
               <p>{attentionText}</p>
             </div>
-            <Link href="/disposisi" aria-label="Lihat disposisi">
+            <Link href={attentionHref} aria-label="Lihat detail">
               <ArrowRight size={17} />
             </Link>
           </section>
@@ -394,7 +421,10 @@ export default function ManajemenFTDashboard({
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const navItems = useMemo(() => navFor(user.role, user.isKaprodi), [user.role, user.isKaprodi]);
+  const navItems = useMemo(
+    () => navFor(user.role, user.isKaprodi, user.jabatan),
+    [user.role, user.isKaprodi, user.jabatan],
+  );
   const { unread, toast, dismissToast } = useNotificationStream(unreadCount);
 
   useEffect(() => {
@@ -465,7 +495,7 @@ export default function ManajemenFTDashboard({
             </div>
             <div className="mft-user-meta">
               <strong>{user.name}</strong>
-              <span>{roleLabel(user.role, user.isKaprodi)}</span>
+              <span>{roleLabel(user.role, user.isKaprodi, user.jabatan)}</span>
             </div>
             <button
               aria-label="Keluar"

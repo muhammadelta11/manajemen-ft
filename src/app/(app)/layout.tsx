@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <AppShell
-      user={{ name: user.name, role: user.role, isKaprodi: user.isKaprodi }}
+      user={{ name: user.name, role: user.role, isKaprodi: user.isKaprodi, jabatan: user.jabatan }}
       unreadCount={0}
     >
       <Suspense fallback={<PageFallback />}>{children}</Suspense>

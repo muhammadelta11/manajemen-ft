@@ -6,7 +6,7 @@ import {
 } from "@/components/ManajemenFTDashboard";
 import { requireUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { SessionUser } from "@/lib/rbac";
+import { isDekan, type SessionUser } from "@/lib/rbac";
 
 export const instant = false;
 
@@ -21,6 +21,7 @@ export default async function DashboardPage() {
       quickActions={data.quickActions}
       activities={data.activities}
       attentionText={data.attentionText}
+      attentionHref={data.attentionHref}
     />
   );
 }
@@ -72,6 +73,93 @@ async function buildDashboard(user: SessionUser) {
 
   const unread = notifUnread ?? 0;
 
+  if (isDekan(user)) {
+    const holderFilter = `current_holder_id.eq.${user.id},current_holder_id.is.null`;
+    const [disposisi, pengesahan] = await Promise.all([
+      admin
+        .from("surat")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "menunggu_dekan")
+        .is("deleted_at", null)
+        .or(holderFilter),
+      admin
+        .from("surat")
+        .select("id", { count: "exact", head: true })
+        .eq("status", "pengesahan_dekan")
+        .is("deleted_at", null)
+        .or(holderFilter),
+    ]);
+
+    const nDisposisi = disposisi.count ?? 0;
+    const nPengesahan = pengesahan.count ?? 0;
+    const nAksi = nDisposisi + nPengesahan;
+
+    const stats: MftStat[] = [
+      {
+        label: "Perlu tindakan",
+        value: nAksi,
+        delta: nAksi ? "Menunggu Anda" : "Kosong",
+        icon: "clipboard",
+        tone: "orange",
+        href: "/surat",
+      },
+      {
+        label: "Disposisi masuk",
+        value: nDisposisi,
+        delta: "Surat masuk",
+        icon: "send",
+        tone: "purple",
+        href: "/surat?kotak=disposisi",
+      },
+      {
+        label: "Pengesahan keluar",
+        value: nPengesahan,
+        delta: "Siap TTD",
+        icon: "check",
+        tone: "green",
+        href: "/surat?kotak=pengesahan",
+      },
+      {
+        label: "Notifikasi",
+        value: unread,
+        delta: unread ? "Belum dibaca" : "Tidak ada baru",
+        icon: "bell",
+        tone: "teal",
+        href: "/notifikasi",
+      },
+    ];
+
+    const quickActions: MftQuickAction[] = [
+      { label: "Meja surat", desc: "Disposisi & pengesahan", href: "/surat", icon: "file", tone: "blue" },
+      {
+        label: "Disposisi masuk",
+        desc: "Teruskan ke WD",
+        href: "/surat?kotak=disposisi",
+        icon: "send",
+        tone: "purple",
+      },
+      {
+        label: "Pengesahan",
+        desc: "Tanda tangan digital",
+        href: "/surat?kotak=pengesahan",
+        icon: "check",
+        tone: "green",
+      },
+      { label: "Arsip", desc: "Masuk & keluar selesai", href: "/arsip", icon: "file", tone: "orange" },
+      { label: "Profil & passkey", desc: "Siapkan TTD", href: "/profil", icon: "users", tone: "teal" },
+    ];
+
+    return {
+      primaryCta: "/surat",
+      stats,
+      quickActions,
+      activities,
+      attentionText:
+        nAksi > 0 ? `${nAksi} surat menunggu tindakan Anda` : "Tidak ada surat yang menunggu",
+      attentionHref: "/surat",
+    };
+  }
+
   if (user.role === "admin_arsip" || user.role === "super_admin") {
     const berjalan = [
       "menunggu_dekan",
@@ -122,6 +210,7 @@ async function buildDashboard(user: SessionUser) {
       quickActions,
       activities,
       attentionText: `${open.count ?? 0} surat sedang berjalan`,
+      attentionHref: "/disposisi",
     };
   }
 
@@ -136,5 +225,6 @@ async function buildDashboard(user: SessionUser) {
     ],
     activities,
     attentionText: "Pantau notifikasi dan tugas Anda",
+    attentionHref: "/notifikasi",
   };
 }

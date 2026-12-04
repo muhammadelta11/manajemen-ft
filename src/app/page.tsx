@@ -21,7 +21,7 @@ const body = Source_Sans_3({
 
 export default async function HomePage() {
   const user = await getOptionalUser();
-  const kerja = user ? homeForRole(user.role) : "/login";
+  const kerja = user ? homeForRole(user.role, user.jabatan) : "/login";
 
   return (
     <main className={`home-landing ${display.variable} ${body.variable}`}>

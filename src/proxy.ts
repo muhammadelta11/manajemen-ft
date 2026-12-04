@@ -70,7 +70,9 @@ export async function proxy(request: NextRequest) {
     if (isLoggedIn) {
       const profile = await decodeProfile(request.cookies.get(PROFILE_COOKIE)?.value);
       if (profile && profile.id === session!.user.id) {
-        return NextResponse.redirect(new URL(homeHint(profile.role), request.url));
+        return NextResponse.redirect(
+          new URL(homeHint(profile.role, profile.jabatan), request.url),
+        );
       }
     }
     return response;
@@ -90,10 +92,11 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
-function homeHint(role: string) {
+function homeHint(role: string, jabatan?: string | null) {
   if (role === "admin_arsip") return "/surat";
   if (role === "admin_kepegawaian") return "/aktivitas";
   if (role === "pegawai") return "/aktivitas";
+  if (role === "pimpinan" && jabatan === "dekan") return "/surat";
   if (role === "pimpinan") return "/disposisi";
   return "/dashboard";
 }

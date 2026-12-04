@@ -41,7 +41,7 @@ export function LoginForm() {
 
       const { data: profile, error: profileError } = await supabase
         .from("users")
-        .select("id, nama, email, role, is_kaprodi, prodi_id, is_active")
+        .select("id, nama, email, role, is_kaprodi, prodi_id, jabatan_struktural, is_active")
         .eq("id", authData.user.id)
         .maybeSingle();
 
@@ -65,7 +65,10 @@ export function LoginForm() {
         return;
       }
 
-      const dest = homeForRole(profile.role as AppRole);
+      const dest = homeForRole(
+        profile.role as AppRole,
+        (profile.jabatan_struktural as "dekan" | "wd1" | "wd2" | "wd3" | null) ?? null,
+      );
       router.replace(dest);
       router.refresh();
     });

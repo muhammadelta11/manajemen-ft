@@ -10,7 +10,12 @@ export function AppShell({
   unreadCount = 0,
 }: {
   children: React.ReactNode;
-  user: { name: string; role: AppRole; isKaprodi: boolean };
+  user: {
+    name: string;
+    role: AppRole;
+    isKaprodi: boolean;
+    jabatan?: "dekan" | "wd1" | "wd2" | "wd3" | null;
+  };
   unreadCount?: number;
 }) {
   return (

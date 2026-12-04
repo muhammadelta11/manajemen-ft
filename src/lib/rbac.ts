@@ -22,7 +22,8 @@ const ROLE_HOME: Record<AppRole, string> = {
   pimpinan: "/disposisi",
 };
 
-export function homeForRole(role: AppRole) {
+export function homeForRole(role: AppRole, jabatan?: Jabatan) {
+  if (role === "pimpinan" && jabatan === "dekan") return "/surat";
   return ROLE_HOME[role] ?? "/dashboard";
 }
 

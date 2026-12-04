@@ -1,10 +1,16 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { canManageSurat } from "@/lib/rbac";
+import { canManageSurat, isDekan } from "@/lib/rbac";
 import { formatDate } from "@/lib/utils";
 import { statusLabel } from "@/lib/surat-flow";
 import { arahLabel } from "@/lib/arsip-rak";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  DekanSuratDesk,
+  parseDekanKotak,
+  type DekanKotak,
+  type DekanSuratRow,
+} from "@/components/dekan-surat-desk";
 
 export const instant = false;
 
@@ -36,6 +42,57 @@ function relNama(rel: { nama: string } | { nama: string }[] | null | undefined, 
   return Array.isArray(rel) ? (rel[0]?.nama ?? fallback) : rel.nama;
 }
 
+async function loadDekanSurat(
+  userId: string,
+  box: DekanKotak,
+  query: string | undefined,
+) {
+  const admin = createAdminClient();
+  const fields =
+    "id, nomor_surat, kode_tracking, jenis_surat, perihal, tanggal_surat, status, asal_tujuan";
+
+  let listQuery = admin
+    .from("surat")
+    .select(fields)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
+    .limit(80)
+    .or(`current_holder_id.eq.${userId},current_holder_id.is.null`);
+
+  if (box === "disposisi") listQuery = listQuery.eq("status", "menunggu_dekan");
+  else if (box === "pengesahan") listQuery = listQuery.eq("status", "pengesahan_dekan");
+  else listQuery = listQuery.in("status", ["menunggu_dekan", "pengesahan_dekan"]);
+
+  if (query) {
+    listQuery = listQuery.or(
+      `nomor_surat.ilike.%${query}%,perihal.ilike.%${query}%,asal_tujuan.ilike.%${query}%,kode_tracking.ilike.%${query}%`,
+    );
+  }
+
+  const [{ data: ringkas }, { data: list }] = await Promise.all([
+    admin
+      .from("surat")
+      .select("id, status")
+      .in("status", ["menunggu_dekan", "pengesahan_dekan"])
+      .is("deleted_at", null)
+      .or(`current_holder_id.eq.${userId},current_holder_id.is.null`)
+      .limit(300),
+    listQuery,
+  ]);
+
+  const semua = ringkas ?? [];
+  const counts = {
+    aksi: semua.length,
+    disposisi: semua.filter((s) => s.status === "menunggu_dekan").length,
+    pengesahan: semua.filter((s) => s.status === "pengesahan_dekan").length,
+  };
+
+  return {
+    counts,
+    rows: (list ?? []) as DekanSuratRow[],
+  };
+}
+
 export default async function SuratListPage({
   searchParams,
 }: {
@@ -44,6 +101,13 @@ export default async function SuratListPage({
   const user = await requireUser();
   const { q, kotak, kategori, jenis } = await searchParams;
   const query = q?.trim();
+
+  if (isDekan(user)) {
+    const box = parseDekanKotak(kotak);
+    const { counts, rows } = await loadDekanSurat(user.id, box, query);
+    return <DekanSuratDesk box={box} query={query} counts={counts} rows={rows} />;
+  }
+
   const box = kotak || "semua";
   const tu = canManageSurat(user.role);
   const admin = createAdminClient();
