@@ -54,6 +54,7 @@ export async function seedProfileCookieAction(input: {
     isKaprodi: Boolean(profile.is_kaprodi),
     prodiId: profile.prodi_id ?? null,
     jabatan: profile.jabatan_struktural ?? null,
+    loginAt: Date.now(),
   };
 
   await setProfileCookie(user);

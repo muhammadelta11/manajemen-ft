@@ -10,6 +10,8 @@ export type SessionUser = {
   jabatan: Jabatan;
   name: string;
   email: string;
+  /** Waktu login (ms). Untuk pimpinan, sesi berakhir 30 menit setelah ini. */
+  loginAt?: number;
 };
 
 const ROLE_HOME: Record<AppRole, string> = {
@@ -37,7 +39,11 @@ export function canAccessPath(user: SessionUser, pathname: string): boolean {
     return role === "super_admin";
   }
 
-  if (pathname.startsWith("/surat") || pathname.startsWith("/agenda")) {
+  if (pathname.startsWith("/template")) {
+    return role === "super_admin" || role === "admin_arsip";
+  }
+
+  if (pathname.startsWith("/surat") || pathname.startsWith("/arsip") || pathname.startsWith("/agenda")) {
     return role === "super_admin" || role === "admin_arsip" || role === "pimpinan";
   }
 

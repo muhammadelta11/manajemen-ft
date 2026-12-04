@@ -17,11 +17,17 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Halaman publik (tanpa login): pelacakan resi & verifikasi tanda tangan
+  // Halaman publik (tanpa login): beranda, kirim, lacak, cek, verifikasi
   if (
+    pathname === "/" ||
     pathname === "/lacak" ||
     pathname.startsWith("/lacak/") ||
+    pathname === "/cek" ||
+    pathname.startsWith("/cek/") ||
+    pathname === "/kirim" ||
+    pathname.startsWith("/kirim/") ||
     pathname.startsWith("/verifikasi/") ||
+    pathname === "/api/auth/sesi-habis" ||
     pathname.match(/^\/api\/surat\/[^/]+\/signed$/)
   ) {
     return NextResponse.next();
@@ -49,6 +55,11 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getSession();
   const isLoggedIn = !!session?.user;
 
+  // Jangan alihkan POST server action — kalau tidak, login mengembalikan HTML dan form pecah.
+  if (request.headers.has("next-action")) {
+    return response;
+  }
+
   if (pathname.startsWith("/api/notifications/stream")) {
     if (!isLoggedIn) return new NextResponse("Unauthorized", { status: 401 });
     return response;
@@ -63,10 +74,6 @@ export async function proxy(request: NextRequest) {
       }
     }
     return response;
-  }
-
-  if (pathname === "/") {
-    return NextResponse.redirect(new URL(isLoggedIn ? "/dashboard" : "/login", request.url));
   }
 
   if (!isLoggedIn) {

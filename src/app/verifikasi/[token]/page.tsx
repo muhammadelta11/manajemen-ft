@@ -22,11 +22,15 @@ export default async function VerifikasiPage({
   const row = sig as SuratSignatureRow | null;
 
   type SuratInfo = {
+    id: string;
     nomor_surat: string;
     perihal: string;
     kode_tracking: string | null;
     status: string;
     jenis_surat: string;
+    is_signed: boolean;
+    file_arsip_key: string | null;
+    isi_teks_hash: string | null;
   };
   let suratInfo: SuratInfo | null = null;
 
@@ -40,11 +44,18 @@ export default async function VerifikasiPage({
     }
     const { data: surat } = await admin
       .from("surat")
-      .select("nomor_surat, perihal, kode_tracking, status, jenis_surat")
+      .select(
+        "id, nomor_surat, perihal, kode_tracking, status, jenis_surat, is_signed, file_arsip_key, isi_teks_hash",
+      )
       .eq("id", row.surat_id)
       .maybeSingle();
     suratInfo = surat as SuratInfo | null;
   }
+
+  const bisaUnduh =
+    Boolean(suratInfo) &&
+    integrityOk &&
+    (["terbit", "arsip"].includes(suratInfo!.status) || Boolean(suratInfo!.is_signed));
 
   return (
     <main className="min-h-screen bg-[linear-gradient(160deg,#07151d,#0b2230_55%,#0d9488)] px-4 py-12">
@@ -54,6 +65,7 @@ export default async function VerifikasiPage({
             Fakultas Teknik · Universitas Wahid Hasyim
           </p>
           <h1 className="font-display mt-2 text-3xl">Verifikasi Dokumen</h1>
+          <p className="mt-1 text-sm text-white/70">Hasil pindai QR pada surat resmi</p>
         </div>
 
         <div className="rounded-2xl bg-white p-6 shadow-xl">
@@ -82,12 +94,18 @@ export default async function VerifikasiPage({
                     integrityOk ? "text-emerald-700" : "text-rose-700"
                   }`}
                 >
-                  {integrityOk ? "Dokumen SAH" : "Keabsahan tidak terverifikasi"}
+                  {!integrityOk
+                    ? "Keabsahan tidak terverifikasi"
+                    : row.tipe === "tanda_tangan"
+                      ? "Dokumen SAH"
+                      : "Paraf internal tercatat"}
                 </h2>
                 <p className="mt-1 text-sm text-stone-600">
-                  {integrityOk
-                    ? "Tanda tangan digital valid dan cocok dengan isi dokumen."
-                    : "Hash tidak cocok atau tanda tangan telah dicabut."}
+                  {!integrityOk
+                    ? "Hash tidak cocok atau catatan telah dicabut."
+                    : row.tipe === "tanda_tangan"
+                      ? "Tanda tangan Dekan valid. Unduh dokumen asli dari server fakultas di bawah."
+                      : "Ini paraf verifikasi internal Wakil Dekan, bukan pengesahan."}
                 </p>
               </div>
 
@@ -104,28 +122,44 @@ export default async function VerifikasiPage({
                     <Row label="Nomor surat" value={suratInfo.nomor_surat} />
                     <Row label="Perihal" value={suratInfo.perihal} />
                     <Row label="Kode pelacakan" value={suratInfo.kode_tracking ?? "—"} mono />
+                    <Row
+                      label="Sidik teks"
+                      value={suratInfo.isi_teks_hash ? `${suratInfo.isi_teks_hash.slice(0, 16)}…` : "—"}
+                      mono
+                      small
+                    />
                   </>
                 ) : null}
-                <Row label="Hash SHA-256" value={row.hash_sha256} mono small />
+                <Row label="Hash tanda tangan" value={row.hash_sha256} mono small />
               </dl>
 
-              {suratInfo && ["terbit", "arsip"].includes(suratInfo.status) ? (
-                <a
-                  href={`/api/surat/${row.surat_id}/signed`}
-                  className="mt-5 inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--brand-deep,#0b3d4a)] text-sm font-semibold text-white"
-                >
-                  Lihat dokumen pengesahan
-                </a>
+              {bisaUnduh ? (
+                <div className="mt-5 space-y-2">
+                  <a
+                    href={`/api/surat/${row.surat_id}/signed`}
+                    className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--brand-deep,#0b3d4a)] text-sm font-semibold text-white"
+                  >
+                    Unduh dokumen bertanda (QR + pengesahan)
+                  </a>
+                  <Link
+                    href={`/cek?mode=upload&token=${token}${
+                      suratInfo?.kode_tracking ? `&kode=${suratInfo.kode_tracking}` : ""
+                    }`}
+                    className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-stone-300 text-sm font-semibold"
+                  >
+                    Bandingkan PDF lain (cek edit/kompres)
+                  </Link>
+                </div>
               ) : null}
             </>
           )}
 
           <div className="mt-5 flex justify-center gap-4 border-t pt-4 text-xs text-stone-500">
+            <Link href="/cek" className="underline">
+              Cek keaslian
+            </Link>
             <Link href="/lacak" className="underline">
               Lacak surat
-            </Link>
-            <Link href="/login" className="underline">
-              Masuk sistem
             </Link>
           </div>
         </div>

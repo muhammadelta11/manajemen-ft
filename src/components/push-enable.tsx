@@ -18,6 +18,30 @@ function urlBase64ToUint8Array(base64String: string) {
   return out;
 }
 
+function pesanPushError(err: unknown): string {
+  const raw =
+    err instanceof Error
+      ? `${err.name}: ${err.message}`
+      : typeof err === "string"
+        ? err
+        : "Gagal mengaktifkan push.";
+  const text = raw.toLowerCase();
+  if (
+    text.includes("push service not available") ||
+    text.includes("registration failed") ||
+    text.includes("aborterror")
+  ) {
+    return "Layanan push browser tidak tersedia di perangkat ini. Notifikasi in-app tetap jalan; coba Chrome/Edge dengan koneksi normal, atau abaikan fitur push.";
+  }
+  if (text.includes("denied") || text.includes("permission")) {
+    return "Izin notifikasi ditolak di browser. Cek ikon gembok di address bar.";
+  }
+  if (text.includes("vapid") || text.includes("applicationServerKey")) {
+    return "Kunci VAPID tidak valid. Periksa NEXT_PUBLIC_VAPID_PUBLIC_KEY di .env.local.";
+  }
+  return err instanceof Error ? err.message : "Gagal mengaktifkan push.";
+}
+
 export function PushEnableCard({ compact = false }: { compact?: boolean }) {
   const [supported, setSupported] = useState(true);
   const [permission, setPermission] = useState<NotificationPermission>("default");
@@ -42,10 +66,12 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
 
     setPermission(Notification.permission);
 
-    void getPushPublicKeyAction().then((r) => {
-      setConfigured(r.configured);
-      if (r.publicKey) setPublicKey(r.publicKey);
-    });
+    void getPushPublicKeyAction()
+      .then((r) => {
+        setConfigured(r.configured);
+        if (r.publicKey) setPublicKey(r.publicKey);
+      })
+      .catch(() => setConfigured(false));
 
     void navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
@@ -55,70 +81,88 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
 
   function enable() {
     setMessage(null);
-    start(async () => {
-      const key = publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
-      if (!key) {
-        setMessage(
-          "VAPID public key belum di-set. Tambahkan NEXT_PUBLIC_VAPID_PUBLIC_KEY di Vercel/.env.local lalu redeploy.",
-        );
-        return;
-      }
-      if (!window.isSecureContext && location.hostname !== "localhost") {
-        setMessage("Web Push membutuhkan HTTPS.");
-        return;
-      }
+    start(() => {
+      void (async () => {
+        try {
+          const key = publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
+          if (!key) {
+            setMessage(
+              "VAPID public key belum di-set. Tambahkan NEXT_PUBLIC_VAPID_PUBLIC_KEY di Vercel/.env.local lalu redeploy.",
+            );
+            return;
+          }
+          if (!window.isSecureContext && location.hostname !== "localhost") {
+            setMessage("Web Push membutuhkan HTTPS.");
+            return;
+          }
 
-      try {
-        await navigator.serviceWorker.register("/sw.js");
-      } catch {
-        /* sudah terdaftar */
-      }
+          try {
+            await navigator.serviceWorker.register("/sw.js");
+          } catch {
+            /* sudah terdaftar */
+          }
 
-      const perm = await Notification.requestPermission();
-      setPermission(perm);
-      if (perm !== "granted") {
-        setMessage("Izin notifikasi ditolak di browser. Cek ikon gembok di address bar.");
-        return;
-      }
+          const perm = await Notification.requestPermission();
+          setPermission(perm);
+          if (perm !== "granted") {
+            setMessage("Izin notifikasi ditolak di browser. Cek ikon gembok di address bar.");
+            return;
+          }
 
-      const reg = await navigator.serviceWorker.ready;
-      let sub = await reg.pushManager.getSubscription();
-      if (!sub) {
-        sub = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(key),
-        });
-      }
+          const reg = await navigator.serviceWorker.ready;
+          let sub = await reg.pushManager.getSubscription();
+          if (!sub) {
+            sub = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(key),
+            });
+          }
 
-      const json = sub.toJSON();
-      const result = await savePushSubscriptionAction({
-        endpoint: json.endpoint!,
-        p256dh: json.keys!.p256dh!,
-        auth: json.keys!.auth!,
-        userAgent: navigator.userAgent,
-      });
+          const json = sub.toJSON();
+          if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+            setMessage("Browser tidak mengembalikan data langganan push yang lengkap.");
+            return;
+          }
 
-      if (result.error) {
-        setMessage(result.error);
-        return;
-      }
-      setSubscribed(true);
-      setConfigured(true);
-      setMessage("Notifikasi web push aktif.");
+          const result = await savePushSubscriptionAction({
+            endpoint: json.endpoint,
+            p256dh: json.keys.p256dh,
+            auth: json.keys.auth,
+            userAgent: navigator.userAgent,
+          });
+
+          if (result.error) {
+            setMessage(result.error);
+            return;
+          }
+          setSubscribed(true);
+          setConfigured(true);
+          setMessage("Notifikasi web push aktif.");
+        } catch (err) {
+          setSubscribed(false);
+          setMessage(pesanPushError(err));
+        }
+      })();
     });
   }
 
   function disable() {
     setMessage(null);
-    start(async () => {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        await removePushSubscriptionAction(sub.endpoint);
-        await sub.unsubscribe();
-      }
-      setSubscribed(false);
-      setMessage("Notifikasi web push dimatikan.");
+    start(() => {
+      void (async () => {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.getSubscription();
+          if (sub) {
+            await removePushSubscriptionAction(sub.endpoint);
+            await sub.unsubscribe().catch(() => undefined);
+          }
+          setSubscribed(false);
+          setMessage("Notifikasi web push dimatikan.");
+        } catch (err) {
+          setMessage(pesanPushError(err));
+        }
+      })();
     });
   }
 

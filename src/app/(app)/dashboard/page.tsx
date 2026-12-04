@@ -91,21 +91,22 @@ async function buildDashboard(user: SessionUser) {
     ]);
 
     const stats: MftStat[] = [
-      { label: "Surat Masuk", value: masuk.count ?? 0, delta: "Arsip masuk", icon: "file", tone: "blue" },
-      { label: "Surat Keluar", value: keluar.count ?? 0, delta: "Arsip keluar", icon: "send", tone: "green" },
-      { label: "Menunggu Dekan", value: menunggu.count ?? 0, delta: "Perlu disposisi", icon: "clipboard", tone: "purple" },
-      { label: "Surat Berjalan", value: open.count ?? 0, delta: "Dalam proses", icon: "check", tone: "orange" },
-      { label: "Notifikasi Baru", value: unread, delta: unread ? "Belum dibaca" : "Tidak ada baru", icon: "bell", tone: "teal" },
+      { label: "Surat Masuk", value: masuk.count ?? 0, delta: "Arsip masuk", icon: "file", tone: "blue", href: "/surat?kotak=masuk" },
+      { label: "Surat Keluar", value: keluar.count ?? 0, delta: "Arsip keluar", icon: "send", tone: "green", href: "/surat?kotak=keluar" },
+      { label: "Menunggu Dekan", value: menunggu.count ?? 0, delta: "Perlu disposisi", icon: "clipboard", tone: "purple", href: "/disposisi" },
+      { label: "Surat Berjalan", value: open.count ?? 0, delta: "Dalam proses", icon: "check", tone: "orange", href: "/surat" },
+      { label: "Notifikasi Baru", value: unread, delta: unread ? "Belum dibaca" : "Tidak ada baru", icon: "bell", tone: "teal", href: "/notifikasi" },
     ];
 
     const quickActions: MftQuickAction[] =
       user.role === "admin_arsip"
         ? [
-            { label: "Catat Surat", desc: "Input surat masuk", href: "/surat/baru", icon: "plus", tone: "blue" },
-            { label: "Daftar Surat", desc: "Kelola arsip surat", href: "/surat", icon: "file", tone: "green" },
-            { label: "Pantau Disposisi", desc: "Lacak proses surat", href: "/disposisi", icon: "send", tone: "purple" },
+            { label: "Scan Kertas", desc: "Foto surat hardfile", href: "/surat/scan", icon: "plus", tone: "blue" },
+            { label: "Meja Surat", desc: "Kelola semua surat", href: "/surat", icon: "file", tone: "green" },
+            { label: "Kirim Softfile", desc: "Buat surat keluar", href: "/surat/baru", icon: "send", tone: "purple" },
+            { label: "Templat Surat", desc: "Pasang jenis surat TU", href: "/template", icon: "file", tone: "teal" },
+            { label: "Arsip Surat", desc: "Masuk dan keluar per rak", href: "/arsip", icon: "file", tone: "orange" },
             { label: "Agenda & Ekspor", desc: "Jadwal dan laporan", href: "/agenda", icon: "calendar", tone: "orange" },
-            { label: "Notifikasi", desc: "Pusat pemberitahuan", href: "/notifikasi", icon: "bell", tone: "teal" },
           ]
         : [
             { label: "Pengguna", desc: "Kelola akun", href: "/users", icon: "users", tone: "blue" },
@@ -116,7 +117,7 @@ async function buildDashboard(user: SessionUser) {
           ];
 
     return {
-      primaryCta: user.role === "admin_arsip" ? "/surat/baru" : "/users",
+      primaryCta: user.role === "admin_arsip" ? "/surat" : "/users",
       stats,
       quickActions,
       activities,

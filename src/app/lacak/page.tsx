@@ -100,16 +100,27 @@ export default async function LacakPage({
             </p>
 
             <ol className="mt-5 space-y-4 border-l-2 border-teal-100 pl-5">
-              {events.map((e) => (
-                <li key={e.id} className="relative">
-                  <span className="absolute -left-[26px] top-1 h-3 w-3 rounded-full border-2 border-white bg-teal-700" />
-                  <p className="font-medium">{e.judul}</p>
-                  {e.keterangan ? <p className="text-sm text-stone-600">{e.keterangan}</p> : null}
-                  <p className="mt-0.5 text-xs text-stone-400">
-                    {new Date(e.created_at).toLocaleString("id-ID")}
-                  </p>
-                </li>
-              ))}
+              {events.map((e) => {
+                const judulLower = e.judul.toLowerCase();
+                // Catatan disposisi/tindak lanjut hanya untuk WD internal — di lacak cukup posisi.
+                const hideKet =
+                  judulLower.includes("didisposisikan") ||
+                  judulLower.includes("tindak lanjut wakil dekan") ||
+                  judulLower.includes("catatan disposisi") ||
+                  judulLower.includes("catatan tindak lanjut");
+                return (
+                  <li key={e.id} className="relative">
+                    <span className="absolute -left-[26px] top-1 h-3 w-3 rounded-full border-2 border-white bg-teal-700" />
+                    <p className="font-medium">{e.judul}</p>
+                    {!hideKet && e.keterangan ? (
+                      <p className="text-sm text-stone-600">{e.keterangan}</p>
+                    ) : null}
+                    <p className="mt-0.5 text-xs text-stone-400">
+                      {new Date(e.created_at).toLocaleString("id-ID")}
+                    </p>
+                  </li>
+                );
+              })}
               {events.length === 0 ? (
                 <li className="text-sm text-stone-500">Belum ada pembaruan.</li>
               ) : null}

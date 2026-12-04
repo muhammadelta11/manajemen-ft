@@ -1,5 +1,6 @@
 import type { SessionUser } from "@/lib/rbac";
 import type { AppRole } from "@/lib/roles";
+import { pimpinanSessionExpired } from "@/lib/session-policy";
 
 export const PROFILE_COOKIE = "mft_profile";
 
@@ -80,6 +81,7 @@ function parseUser(parsed: SessionUser): SessionUser | null {
     isKaprodi: Boolean(parsed.isKaprodi),
     prodiId: parsed.prodiId ?? null,
     jabatan: parsed.jabatan ?? null,
+    loginAt: typeof parsed.loginAt === "number" ? parsed.loginAt : undefined,
   };
 }
 
@@ -99,7 +101,9 @@ export async function decodeProfile(raw: string | undefined): Promise<SessionUse
     const sig = raw.slice(dot + 1);
     if (!body || !sig) return null;
     if (!(await hmacVerify(body, sig))) return null;
-    return parseUser(JSON.parse(fromBase64Url(body)) as SessionUser);
+    const user = parseUser(JSON.parse(fromBase64Url(body)) as SessionUser);
+    if (!user || pimpinanSessionExpired(user)) return null;
+    return user;
   } catch {
     return null;
   }
@@ -108,17 +112,28 @@ export async function decodeProfile(raw: string | undefined): Promise<SessionUse
 export async function setProfileCookie(user: SessionUser) {
   const { cookies } = await import("next/headers");
   const store = await cookies();
+  const maxAge =
+    user.role === "pimpinan"
+      ? Math.max(
+          60,
+          Math.floor(((user.loginAt ?? Date.now()) + 30 * 60 * 1000 - Date.now()) / 1000),
+        )
+      : 60 * 60 * 24 * 7;
   store.set(PROFILE_COOKIE, await encodeProfile(user), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge,
   });
 }
 
 export async function clearProfileCookie() {
-  const { cookies } = await import("next/headers");
-  const store = await cookies();
-  store.delete(PROFILE_COOKIE);
+  try {
+    const { cookies } = await import("next/headers");
+    const store = await cookies();
+    store.delete(PROFILE_COOKIE);
+  } catch {
+    /* Hanya Server Action / Route Handler yang boleh mutate cookies. */
+  }
 }

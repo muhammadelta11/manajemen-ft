@@ -521,6 +521,15 @@ body.mft-nav-open {
   text-decoration: none;
   color: inherit;
 }
+.mft-stat-card.is-link {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  cursor: pointer;
+}
+.mft-stat-card.is-link:hover {
+  border-color: #c9d5e5;
+  box-shadow: 0 10px 24px rgba(19, 43, 72, 0.08);
+  transform: translateY(-1px);
+}
 .mft-stat-icon {
   width: 36px;
   height: 36px;

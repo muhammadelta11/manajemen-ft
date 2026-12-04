@@ -9,11 +9,13 @@ import {
   kembalikanRevisiAction,
   sahkanDekanAction,
   terbitkanAction,
+  terimaSuratAplikasiAction,
+  sahkanSortirAction,
 } from "@/app/actions/surat";
 import { requireUser } from "@/lib/session";
 import { isDekan, isTU, isWakilDekan } from "@/lib/rbac";
 import { formatDate } from "@/lib/utils";
-import { statusLabel, statusTone, type SuratStatus } from "@/lib/surat-flow";
+import { bolehSortir, statusLabel, statusTone, type SuratStatus } from "@/lib/surat-flow";
 import { getWakilDekan } from "@/lib/persuratan-roles";
 import { Badge } from "@/components/ui/badge";
 import { SubmitButton } from "@/components/submit-button";
@@ -21,6 +23,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { readSigningSession } from "@/lib/sign-session";
+import { PasskeyUnlock } from "@/components/passkey-panel";
+import { QrLayoutPanel } from "@/components/qr-layout-panel";
+import { ARAH_ARSIP, arahLabel } from "@/lib/arsip-rak";
+import { usulkanSortir } from "@/lib/sortir-surat";
+import { keperluanLabel, pemohonJenisLabel } from "@/lib/kirim-meta";
+import { parseQrLayout } from "@/lib/dokumen-integritas";
 import type { SuratSignatureRow, SuratTrackingRow } from "@/lib/types";
 
 export const instant = false;
@@ -51,23 +60,86 @@ export default async function SuratDetailPage({
     .maybeSingle();
   if (!surat) notFound();
 
-  const [{ data: tracking }, { data: signatures }] = await Promise.all([
+  const [
+    { data: tracking },
+    { data: signatures },
+    { data: kategori },
+    { data: templat },
+    { data: disposisiRows },
+    { data: balasanRows },
+  ] = await Promise.all([
+    admin.from("surat_tracking").select("*").eq("surat_id", id).order("created_at", { ascending: false }),
+    admin.from("surat_signature").select("*").eq("surat_id", id).order("signed_at", { ascending: true }),
+    admin.from("kategori_surat").select("id, nama, kode").eq("is_active", true).order("nama"),
+    admin.from("template_surat").select("id, nama, kategori_surat_id, perihal_default").eq("is_active", true),
     admin
-      .from("surat_tracking")
-      .select("*")
+      .from("disposisi")
+      .select(
+        "id, catatan_disposisi, catatan_tindak_lanjut, tujuan_jabatan, status_tindak_lanjut, selesai_at, dari:dari_user_id(nama), tujuan:tujuan_user_id(nama)",
+      )
       .eq("surat_id", id)
       .order("created_at", { ascending: false }),
     admin
-      .from("surat_signature")
-      .select("*")
-      .eq("surat_id", id)
-      .order("signed_at", { ascending: true }),
+      .from("surat")
+      .select("id, nomor_surat, perihal, status")
+      .eq("balasan_dari_id", id)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false }),
   ]);
 
   const status = surat.status as SuratStatus;
   const isMasuk = surat.jenis_surat === "masuk";
+  const kategoriNama = (surat.kategori as { nama?: string } | null)?.nama ?? null;
+  const usulan = usulkanSortir({
+    perihal: surat.perihal,
+    ringkasan: `${surat.ringkasan ?? ""} ${surat.ditujukan_ke ?? ""}`,
+    asal: surat.asal_tujuan,
+    arahUsulan: surat.arah_arsip,
+    keperluan: surat.keperluan,
+    kategori: kategori ?? [],
+    templat: templat ?? [],
+  });
+  const belumDisahkan = isMasuk && (status === "menunggu_tu" || !surat.kategori_surat_id);
+  const bisaSortir = isMasuk && bolehSortir(status);
   const wdAssigned = surat.assigned_wd_id === user.id;
   const wdList = await getWakilDekan();
+  const signing = await readSigningSession();
+  const { count: passkeyCount } = await admin
+    .from("webauthn_credentials")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", user.id);
+
+  let profilSaya: { paraf_mark: string | null; ttd_qr_layout?: unknown } | null = null;
+  {
+    const full = await admin
+      .from("users")
+      .select("paraf_mark, ttd_qr_layout")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (full.error && /ttd_qr_layout|schema cache/i.test(full.error.message)) {
+      const fallback = await admin.from("users").select("paraf_mark").eq("id", user.id).maybeSingle();
+      profilSaya = { paraf_mark: (fallback.data?.paraf_mark as string | null) ?? null };
+    } else {
+      profilSaya = (full.data as { paraf_mark: string | null; ttd_qr_layout?: unknown } | null) ?? null;
+    }
+  }
+  const hasParafMark = Boolean(profilSaya?.paraf_mark);
+  const qrLayoutAwal = parseQrLayout(profilSaya?.ttd_qr_layout ?? surat.qr_layout);
+
+  const disposisiTerakhir = (disposisiRows ?? [])[0] as
+    | {
+        catatan_disposisi: string | null;
+        catatan_tindak_lanjut: string | null;
+        tujuan_jabatan: string | null;
+        dari: { nama?: string } | { nama?: string }[] | null;
+        tujuan: { nama?: string } | { nama?: string }[] | null;
+      }
+    | undefined;
+  const namaRel = (rel: { nama?: string } | { nama?: string }[] | null | undefined) =>
+    !rel ? null : Array.isArray(rel) ? (rel[0]?.nama ?? null) : (rel.nama ?? null);
+  const instruksiDekan = disposisiTerakhir?.catatan_disposisi?.trim() || null;
+  const instruksiWd = disposisiTerakhir?.catatan_tindak_lanjut?.trim() || null;
+  const balasanList = balasanRows ?? [];
 
   return (
     <div className="space-y-6">
@@ -94,7 +166,33 @@ export default async function SuratDetailPage({
 
       <section className="grid gap-3 rounded-xl border border-stone-200 bg-white/80 p-5 text-sm sm:grid-cols-2">
         <Field label="Asal/tujuan" value={surat.asal_tujuan} />
-        <Field label="Kategori" value={(surat.kategori as { nama?: string } | null)?.nama ?? "—"} />
+        <Field
+          label="Bentuk berkas"
+          value={
+            surat.kanal === "hardcopy"
+              ? "Kertas, dipindai"
+              : surat.kanal === "aplikasi"
+                ? "Softfile dari aplikasi"
+                : "Softfile"
+          }
+        />
+        {surat.kanal === "aplikasi" ? (
+          <>
+            <Field label="Pengirim" value={surat.pemohon_nama ?? "—"} />
+            <Field label="Asal pengirim" value={pemohonJenisLabel(surat.pemohon_jenis)} />
+            <Field
+              label="Identitas"
+              value={
+                surat.pemohon_identitas
+                  ? `${surat.pemohon_identitas}${surat.pemohon_prodi ? ` · ${surat.pemohon_prodi}` : ""}`
+                  : "—"
+              }
+            />
+            <Field label="Keperluan" value={keperluanLabel(surat.keperluan)} />
+            <Field label="Ditujukan ke" value={surat.ditujukan_ke || arahLabel(surat.arah_arsip)} />
+          </>
+        ) : null}
+        <Field label="Kategori" value={kategoriNama ?? (isMasuk ? "Belum disahkan TU" : "—")} />
         <Field label="Tanggal surat" value={formatDate(surat.tanggal_surat)} />
         <Field label="Tanggal terima/kirim" value={formatDate(surat.tanggal_terima_kirim)} />
         <Field label="Dicatat oleh" value={(surat.creator as { nama?: string } | null)?.nama ?? "—"} />
@@ -104,18 +202,179 @@ export default async function SuratDetailPage({
         </div>
       </section>
 
+      {surat.file_arsip_key ? (
+        <section className="rounded-xl border border-stone-200 bg-white/80 p-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">Berkas surat</h2>
+              <p className="mt-1 text-sm text-stone-600">
+                {isTU(user) && bisaSortir
+                  ? "Buka dan baca berkas ini dulu sebelum menyahkan sortir atau mengirim ke tujuan."
+                  : "Isi berkas yang dilampirkan pengirim atau hasil scan."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={`/api/surat/${surat.id}/berkas`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex h-10 items-center rounded-lg bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+              >
+                Buka berkas
+              </a>
+              <a
+                href={`/api/surat/${surat.id}/berkas?unduh=1`}
+                className="inline-flex h-10 items-center rounded-lg border border-stone-300 bg-white px-4 text-sm font-semibold"
+              >
+                Unduh
+              </a>
+            </div>
+          </div>
+          <div className="mt-4 overflow-hidden rounded-xl border border-stone-200 bg-stone-50">
+            {surat.file_arsip_mime?.startsWith("image/") ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/api/surat/${surat.id}/berkas`}
+                alt="Berkas surat"
+                className="mx-auto max-h-[70vh] w-auto object-contain"
+              />
+            ) : (
+              <iframe
+                title="Pratinjau berkas surat"
+                src={`/api/surat/${surat.id}/berkas`}
+                className="h-[70vh] w-full bg-white"
+              />
+            )}
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm text-stone-600">
+          Belum ada berkas terlampir pada surat ini.
+        </section>
+      )}
+
+      {isTU(user) && isMasuk && bisaSortir ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-5">
+          <h2 className="text-lg font-semibold">1. Sortir surat</h2>
+          <p className="mt-1 text-sm text-amber-950">{usulan.alasan}</p>
+          <p className="mt-2 text-sm text-stone-700">
+            Usulan: {usulan.jenis}
+            {usulan.arah ? ` · ${arahLabel(usulan.arah)}` : " · tujuan belum terbaca"}
+            {status === "valid_tu" && kategoriNama
+              ? ` · tersimpan: ${kategoriNama} · ${arahLabel(surat.arah_arsip)} (bisa diperbarui sebelum dikirim)`
+              : " · belum disahkan"}
+          </p>
+          <form action={sahkanSortirAction} className="mt-4 grid gap-3 sm:grid-cols-2">
+            <input type="hidden" name="suratId" value={surat.id} />
+            <div className="space-y-1.5">
+              <Label htmlFor="kategoriSuratId">Kategori</Label>
+              <select
+                id="kategoriSuratId"
+                name="kategoriSuratId"
+                required
+                defaultValue={surat.kategori_surat_id ?? usulan.kategoriId ?? ""}
+                className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
+              >
+                <option value="">Pilih kategori</option>
+                {(kategori ?? []).map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.nama}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="arahArsip">Ditujukan ke</Label>
+              <select
+                id="arahArsip"
+                name="arahArsip"
+                required
+                defaultValue={belumDisahkan ? (usulan.arah ?? "") : (surat.arah_arsip ?? usulan.arah ?? "")}
+                className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
+              >
+                <option value="">Pilih tujuan</option>
+                {ARAH_ARSIP.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <SubmitButton pendingLabel="Menyimpan sortir…">
+                {status === "valid_tu" ? "Perbarui sortir" : "Sahkan sortir (surat valid)"}
+              </SubmitButton>
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      {isTU(user) && isMasuk && !bisaSortir ? (
+        <section className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
+          Sortir terkunci. Surat sudah dikirim ke tujuan — ubah tujuan lewat disposisi pejabat, bukan sortir ulang.
+        </section>
+      ) : null}
+
+      {isMasuk && (instruksiDekan || instruksiWd) ? (
+        <section className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-5">
+          <h2 className="text-lg font-semibold text-indigo-950">Instruksi pejabat (internal)</h2>
+          <p className="mt-1 text-sm text-indigo-900/80">
+            Catatan ini untuk TU/WD — tidak tampil di halaman lacak pengirim.
+          </p>
+          <div className="mt-4 space-y-3">
+            {instruksiDekan ? (
+              <div className="rounded-xl border border-indigo-100 bg-white p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-indigo-700">
+                  Catatan disposisi Dekan → {disposisiTerakhir?.tujuan_jabatan ?? "WD"}
+                  {namaRel(disposisiTerakhir?.dari) ? ` · ${namaRel(disposisiTerakhir?.dari)}` : ""}
+                </p>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{instruksiDekan}</p>
+              </div>
+            ) : null}
+            {instruksiWd ? (
+              <div className="rounded-xl border border-teal-200 bg-white p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.12em] text-teal-800">
+                  Instruksi Wakil Dekan untuk TU
+                  {namaRel(disposisiTerakhir?.tujuan) ? ` · ${namaRel(disposisiTerakhir?.tujuan)}` : ""}
+                </p>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-stone-800">{instruksiWd}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-indigo-900/70">Belum ada instruksi tindak lanjut dari WD.</p>
+            )}
+          </div>
+          {balasanList.length > 0 ? (
+            <div className="mt-4 space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-indigo-700">
+                Surat keluar balasan
+              </p>
+              {balasanList.map((b) => (
+                <Link
+                  key={b.id}
+                  href={`/surat/${b.id}`}
+                  className="block rounded-lg border border-indigo-100 bg-white px-3 py-2 text-sm font-medium text-[var(--brand-deep)] hover:border-[var(--brand)]"
+                >
+                  {b.nomor_surat} — {b.perihal}
+                  <span className="ml-2 text-xs font-normal text-stone-500">{statusLabel(b.status)}</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* Dokumen bertanda tangan */}
       {surat.is_signed ? (
         <section className="rounded-xl border border-emerald-800/20 bg-emerald-50/60 p-5">
           <h2 className="text-lg font-bold text-emerald-900">Dokumen final</h2>
           <p className="mt-1 text-sm text-emerald-900/80">
-            Lembar pengesahan digital dengan QR verifikasi & hash SHA-256.
+            PDF surat ber-QR + lembar pengesahan. Sidik teks tersimpan untuk cek kompresi vs edit.
           </p>
           <a
             href={`/api/surat/${surat.id}/signed`}
             className="mt-3 inline-flex h-10 items-center rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white"
           >
-            Unduh PDF pengesahan
+            Unduh PDF bertanda
           </a>
         </section>
       ) : null}
@@ -128,6 +387,14 @@ export default async function SuratDetailPage({
         user={user}
         wdAssigned={wdAssigned}
         wdList={wdList}
+        hasPasskey={(passkeyCount ?? 0) > 0}
+        passkeyExpires={signing?.uid === user.id ? signing.exp : null}
+        arahArsip={surat.arah_arsip ?? null}
+        sortirSah={status === "valid_tu"}
+        instruksiWd={instruksiWd}
+        sudahAdaBalasan={balasanList.length > 0}
+        hasParafMark={hasParafMark}
+        qrLayoutAwal={qrLayoutAwal}
       />
 
       {/* Tanda tangan / paraf */}
@@ -137,7 +404,16 @@ export default async function SuratDetailPage({
           <ul className="mt-3 space-y-2 text-sm">
             {(signatures as SuratSignatureRow[]).map((s) => (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2 last:border-0">
-                <div>
+                <div className="flex items-center gap-3">
+                  {s.tipe === "paraf" && s.paraf_image ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      alt={`Paraf ${s.penanda_nama}`}
+                      src={`data:image/png;base64,${s.paraf_image}`}
+                      className="h-12 w-28 rounded border border-stone-200 bg-white object-contain"
+                    />
+                  ) : null}
+                  <div>
                   <p className="font-medium">
                     {s.penanda_nama}{" "}
                     <span className="font-normal text-stone-500">({s.penanda_jabatan})</span>
@@ -146,14 +422,19 @@ export default async function SuratDetailPage({
                     {s.tipe === "tanda_tangan" ? "Tanda tangan" : "Paraf"} ·{" "}
                     {formatDate(s.signed_at)}
                   </p>
+                  </div>
                 </div>
-                <Link
-                  href={`/verifikasi/${s.token}`}
-                  target="_blank"
-                  className="text-sm font-semibold text-teal-800 underline"
-                >
-                  Verifikasi
-                </Link>
+                {s.tipe === "tanda_tangan" ? (
+                  <Link
+                    href={`/verifikasi/${s.token}`}
+                    target="_blank"
+                    className="text-sm font-semibold text-teal-800 underline"
+                  >
+                    Verifikasi
+                  </Link>
+                ) : (
+                  <span className="text-xs text-stone-500">Internal</span>
+                )}
               </li>
             ))}
           </ul>
@@ -193,6 +474,14 @@ function ActionPanel({
   user,
   wdAssigned,
   wdList,
+  hasPasskey,
+  passkeyExpires,
+  arahArsip,
+  sortirSah,
+  instruksiWd,
+  sudahAdaBalasan,
+  hasParafMark,
+  qrLayoutAwal,
 }: {
   status: SuratStatus;
   isMasuk: boolean;
@@ -201,6 +490,14 @@ function ActionPanel({
   user: Awaited<ReturnType<typeof requireUser>>;
   wdAssigned: boolean;
   wdList: { id: string; nama: string; jabatan_struktural: string | null }[];
+  hasPasskey: boolean;
+  passkeyExpires: number | null;
+  arahArsip: string | null;
+  sortirSah: boolean;
+  instruksiWd: string | null;
+  sudahAdaBalasan: boolean;
+  hasParafMark: boolean;
+  qrLayoutAwal: ReturnType<typeof parseQrLayout>;
 }) {
   const dekan = isDekan(user);
   const wd = isWakilDekan(user);
@@ -228,7 +525,32 @@ function ActionPanel({
     </div>
   );
 
-  // SURAT MASUK
+  // SURAT MASUK — tahap TU sebelum kirim
+  if (isMasuk && (status === "menunggu_tu" || status === "valid_tu") && tu) {
+    const tujuan = arahLabel(arahArsip);
+    const kePimpinan = arahArsip === "dekan" || arahArsip === "wd1" || arahArsip === "wd2" || arahArsip === "wd3";
+    return (
+      <section className={panel}>
+        <h2 className="text-xl font-bold">2. Kirim ke tujuan</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          {sortirSah
+            ? kePimpinan
+              ? `Status sekarang: Sortir disahkan. Kirim ke ${tujuan} agar status berubah menjadi Diteruskan ke ${tujuan}.`
+              : `Status sekarang: Sortir disahkan. Simpan untuk ${tujuan} (tidak diteruskan ke Dekan).`
+            : "Langkah 1 dulu: baca berkas, lalu Sahkan sortir. Setelah status jadi Sortir disahkan, baru bisa dikirim."}
+        </p>
+        {sortirSah ? (
+          <form action={terimaSuratAplikasiAction} className="mt-3">
+            {hidden}
+            <SubmitButton pendingLabel="Mengirim…">
+              {kePimpinan ? `Kirim ke ${tujuan}` : `Simpan untuk ${tujuan}`}
+            </SubmitButton>
+          </form>
+        ) : null}
+      </section>
+    );
+  }
+
   if (isMasuk && status === "menunggu_dekan" && dekan) {
     return (
       <section className={panel}>
@@ -254,11 +576,20 @@ function ActionPanel({
     return (
       <section className={panel}>
         <h2 className="text-xl font-bold">Tindak lanjut Wakil Dekan</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Tulis instruksi jelas untuk TU — misalnya “buatkan surat balasan”, “arsip saja”, atau langkah lain.
+          Catatan ini tampil di meja TU, tidak ke pengirim.
+        </p>
         <form action={tindakLanjutWdAction} className="mt-4 space-y-3">
           {hidden}
           <div className="space-y-1.5">
-            <Label htmlFor="catatan">Catatan tindak lanjut</Label>
-            <Textarea id="catatan" name="catatan" required />
+            <Label htmlFor="catatan">Instruksi untuk TU</Label>
+            <Textarea
+              id="catatan"
+              name="catatan"
+              required
+              placeholder="Contoh: Buatkan surat keluar balasan kepada pemohon…"
+            />
           </div>
           <SubmitButton pendingLabel="Menyimpan…">Selesaikan & kembalikan ke TU</SubmitButton>
         </form>
@@ -269,12 +600,35 @@ function ActionPanel({
   if (isMasuk && status === "kembali_tu" && tu) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Finalisasi surat</h2>
-        <p className="mt-1 text-sm text-stone-600">Tandai selesai dan arsipkan permanen.</p>
-        <form action={finalisasiSuratMasukAction} className="mt-3">
-          {hidden}
-          <SubmitButton pendingLabel="Memproses…">Finalisasi & arsipkan</SubmitButton>
-        </form>
+        <h2 className="text-xl font-bold">Tindak lanjut TU</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Baca instruksi WD di atas. Jika perlu balasan resmi, buat <b>surat keluar</b> dulu
+          (alur: TU → WD paraf → Dekan TTD → TU kirim). Jika cukup arsip, finalisasi saja.
+        </p>
+        {instruksiWd ? (
+          <blockquote className="mt-3 rounded-lg border border-teal-200 bg-white p-3 text-sm text-stone-800">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-teal-800">
+              Instruksi WD
+            </span>
+            <p className="mt-1 whitespace-pre-wrap">{instruksiWd}</p>
+          </blockquote>
+        ) : (
+          <p className="mt-3 text-sm text-amber-800">Belum ada teks instruksi WD — cek riwayat internal.</p>
+        )}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Link
+            href={`/surat/baru?balasanDari=${suratId}`}
+            className="inline-flex h-10 items-center rounded-lg bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+          >
+            {sudahAdaBalasan ? "Buat surat keluar balasan lagi" : "Buat surat keluar balasan"}
+          </Link>
+          <form action={finalisasiSuratMasukAction}>
+            {hidden}
+            <SubmitButton pendingLabel="Memproses…">
+              {sudahAdaBalasan ? "Finalisasi & arsipkan surat masuk" : "Arsip saja (tanpa balasan)"}
+            </SubmitButton>
+          </form>
+        </div>
       </section>
     );
   }
@@ -301,13 +655,34 @@ function ActionPanel({
   if (!isMasuk && status === "verifikasi_wd" && (wd ? wdAssigned : user.role === "super_admin")) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Verifikasi & paraf</h2>
+        <h2 className="text-xl font-bold">Paraf internal</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Paraf adalah coretan kecil Anda, tercetak di area tanda tangan Dekan. Bukan pengesahan.
+        </p>
+        {!hasParafMark ? (
+          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            <p className="font-semibold">Tanda paraf belum dibuat.</p>
+            <p className="mt-1">
+              Gambar dulu di{" "}
+              <Link href={`/profil?butuh=paraf&kembali=/surat/${suratId}`} className="font-semibold underline">
+                Pengaturan → Tanda paraf
+              </Link>
+              , lalu kembali ke surat ini untuk memaraf.
+            </p>
+          </div>
+        ) : null}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <form action={parafWdAction}>
-            {hidden}
-            <p className="mb-2 text-sm text-stone-600">Setujui dan teruskan ke Dekan.</p>
-            <SubmitButton pendingLabel="Memaraf…">Paraf & teruskan ke Dekan</SubmitButton>
-          </form>
+          {hasParafMark ? (
+            <form action={parafWdAction}>
+              {hidden}
+              <p className="mb-2 text-sm text-stone-600">Setujui dan teruskan ke Dekan untuk ditandatangani.</p>
+              <SubmitButton pendingLabel="Memaraf…">Paraf & teruskan ke Dekan</SubmitButton>
+            </form>
+          ) : (
+            <div className="rounded-lg border border-dashed border-stone-300 p-3 text-sm text-stone-500">
+              Tombol paraf aktif setelah tanda paraf disimpan.
+            </div>
+          )}
           <form action={kembalikanRevisiAction} className="space-y-2">
             {hidden}
             <Label htmlFor="catatan">Kembalikan dengan catatan revisi</Label>
@@ -326,12 +701,17 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Pengesahan & tanda tangan digital</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Menandatangani akan menghasilkan dokumen ber-QR dengan hash SHA-256 anti-palsu.
+          Atur posisi/ukuran QR pada surat, lalu sahkan dengan passkey. Sistem menyimpan hash berkas +
+          hash teks agar kompresi masih bisa lolos, edit teks tidak.
         </p>
-        <form action={sahkanDekanAction} className="mt-3">
-          {hidden}
-          <SubmitButton pendingLabel="Menandatangani…">Sahkan & tanda tangani</SubmitButton>
-        </form>
+        <PasskeyUnlock hasCredential={hasPasskey} expiresAt={passkeyExpires} />
+        {passkeyExpires ? (
+          <form action={sahkanDekanAction} className="mt-4 space-y-4">
+            {hidden}
+            <QrLayoutPanel initial={qrLayoutAwal} />
+            <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR</SubmitButton>
+          </form>
+        ) : null}
       </section>
     );
   }

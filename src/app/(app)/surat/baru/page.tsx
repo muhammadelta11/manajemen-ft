@@ -1,108 +1,91 @@
 import { redirect } from "next/navigation";
-import { createSuratAction } from "@/app/actions/surat";
 import { requireUser } from "@/lib/session";
 import { canManageSurat } from "@/lib/rbac";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SubmitButton } from "@/components/submit-button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { CatatSuratForm } from "@/components/catat-surat-form";
+import { BalasanSuratForm } from "@/components/balasan-surat-form";
 
 export const instant = false;
 
-export default async function SuratBaruPage() {
+function nomorUsulanKeluar(tahun: number) {
+  const n = String(Math.floor(Math.random() * 900000) + 100000);
+  return `FT/K/${tahun}/${n}`;
+}
+
+export default async function SuratBaruPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ balasanDari?: string }>;
+}) {
   const user = await requireUser();
   if (!canManageSurat(user.role)) redirect("/dashboard");
 
+  const { balasanDari } = await searchParams;
   const admin = createAdminClient();
-  const { data: kategori } = await admin
-    .from("kategori_surat")
-    .select("id, nama")
-    .eq("is_active", true)
-    .order("nama", { ascending: true });
+  const today = new Date().toISOString().slice(0, 10);
+  const tahun = new Date().getFullYear();
 
-  async function action(formData: FormData) {
-    "use server";
-    const id = await createSuratAction(formData);
-    redirect(`/surat/${id}`);
+  if (balasanDari) {
+    const [{ data: masuk }, { data: disposisi }] = await Promise.all([
+      admin
+        .from("surat")
+        .select("id, perihal, nomor_surat, asal_tujuan, pemohon_nama, kategori_surat_id, ringkasan")
+        .eq("id", balasanDari)
+        .eq("jenis_surat", "masuk")
+        .is("deleted_at", null)
+        .maybeSingle(),
+      admin
+        .from("disposisi")
+        .select("catatan_tindak_lanjut")
+        .eq("surat_id", balasanDari)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    if (!masuk) redirect("/surat");
+
+    return (
+      <div className="mx-auto max-w-2xl space-y-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
+          <h1 className="font-display text-3xl">Buat surat keluar balasan</h1>
+          <p className="mt-1 text-sm text-stone-600">
+            Susun draf sekarang. Setelah itu: paraf WD → TTD Dekan → TU kirim.
+          </p>
+        </div>
+        <BalasanSuratForm
+          ctx={{
+            id: masuk.id,
+            perihal: masuk.perihal,
+            nomorSurat: masuk.nomor_surat,
+            tujuan: masuk.pemohon_nama || masuk.asal_tujuan,
+            kategoriId: masuk.kategori_surat_id,
+            instruksiWd: disposisi?.catatan_tindak_lanjut?.trim() || null,
+            nomorUsulan: nomorUsulanKeluar(tahun),
+            tanggalHariIni: today,
+          }}
+        />
+      </div>
+    );
   }
+
+  const [{ data: kategori }, { data: templat }] = await Promise.all([
+    admin.from("kategori_surat").select("id, nama").eq("is_active", true).order("nama", { ascending: true }),
+    admin
+      .from("template_surat")
+      .select("id, nama, jenis_surat, kategori_surat_id, perihal_default, konten, file_name")
+      .eq("is_active", true)
+      .order("nama", { ascending: true }),
+  ]);
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div>
         <h1 className="font-display text-3xl">Catat surat</h1>
-        <p className="text-sm text-stone-600">Metadata surat masuk atau keluar + arsip digital</p>
+        <p className="text-sm text-stone-600">Pilih templat jenis surat, atau isi langsung dari berkas.</p>
       </div>
-
-      <form action={action} className="space-y-4 rounded-xl border border-stone-200 bg-white/80 p-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="jenisSurat">Jenis</Label>
-            <select
-              id="jenisSurat"
-              name="jenisSurat"
-              className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
-              defaultValue="masuk"
-            >
-              <option value="masuk">Masuk</option>
-              <option value="keluar">Keluar</option>
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="kategoriSuratId">Kategori</Label>
-            <select
-              id="kategoriSuratId"
-              name="kategoriSuratId"
-              className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
-            >
-              <option value="">—</option>
-              {(kategori ?? []).map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.nama}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="nomorSurat">Nomor surat</Label>
-          <Input id="nomorSurat" name="nomorSurat" required placeholder="SURAT/M/2026/000001" />
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="tanggalSurat">Tanggal surat</Label>
-            <Input id="tanggalSurat" name="tanggalSurat" type="date" required />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="tanggalTerimaKirim">Tanggal terima/kirim</Label>
-            <Input id="tanggalTerimaKirim" name="tanggalTerimaKirim" type="date" required />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="asalTujuan">Asal / tujuan</Label>
-          <Input id="asalTujuan" name="asalTujuan" required />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="perihal">Perihal</Label>
-          <Input id="perihal" name="perihal" required />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="ringkasan">Ringkasan</Label>
-          <Textarea id="ringkasan" name="ringkasan" />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="file">Berkas (PDF/JPG/PNG, maks 10 MB)</Label>
-          <Input id="file" name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" />
-        </div>
-        <p className="rounded-lg bg-stone-50 p-3 text-xs text-stone-600">
-          Surat <b>masuk</b> otomatis diteruskan ke Dekan untuk disposisi. Surat <b>keluar</b> dibuat
-          sebagai draf untuk diajukan ke Wakil Dekan. Kode pelacakan dibuat otomatis.
-        </p>
-        <SubmitButton pendingLabel="Menyimpan…">Simpan & buat kode pelacakan</SubmitButton>
-      </form>
+      <CatatSuratForm kategori={kategori ?? []} templat={templat ?? []} />
     </div>
   );
 }

@@ -4,20 +4,32 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { requireUser } from "@/lib/session";
 import { isDekan, isTU, isWakilDekan } from "@/lib/rbac";
-import { storeFile } from "@/lib/storage";
+import { arahLabel, parseArah } from "@/lib/arsip-rak";
+import { readStoredFile, storeFile } from "@/lib/storage";
+import { PDFDocument } from "pdf-lib";
 import { notifyUser, notifyUsers } from "@/lib/notifications";
 import { uniqueIds, userIdsByRoles } from "@/lib/notify-targets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateKodeTracking, logTracking } from "@/lib/tracking";
-import { getDekan, getUserBrief, jabatanLabel } from "@/lib/persuratan-roles";
+import { getDekan, getUserBrief, getWakilDekan, jabatanLabel } from "@/lib/persuratan-roles";
+import { readSigningSession } from "@/lib/sign-session";
+import { writeAudit } from "@/lib/audit";
+import { sendEmail } from "@/lib/email";
 import {
   computeSignatureHash,
   newSignatureToken,
   renderPengesahanPdf,
+  stampQrOnPdf,
   type SignPayload,
   type SignatureLine,
 } from "@/lib/sign";
+import {
+  extractCanonicalFromPdf,
+  hashFileBuffer,
+  parseQrLayout,
+} from "@/lib/dokumen-integritas";
 import type { SuratRow, SuratSignatureRow } from "@/lib/types";
+import type { SuratStatus } from "@/lib/surat-flow";
 
 function str(value: FormDataEntryValue | null) {
   return String(value ?? "").trim();
@@ -34,9 +46,26 @@ async function baseUrl() {
 
 function refreshAll(suratId: string) {
   revalidatePath("/surat");
+  revalidatePath("/arsip");
   revalidatePath(`/surat/${suratId}`);
   revalidatePath("/disposisi");
   revalidatePath("/dashboard");
+}
+
+async function requirePasskey(userId: string, aksi: string, suratId: string) {
+  const session = await readSigningSession();
+  if (!session || session.uid !== userId) {
+    await writeAudit({
+      actorId: userId,
+      aksi,
+      entitas: "surat",
+      entitasId: suratId,
+      alasan: "sesi passkey tidak aktif",
+    });
+    throw new Error(
+      "Konfirmasi passkey di perangkat pejabat terlebih dahulu. Login biasa tidak cukup untuk menandatangani.",
+    );
+  }
 }
 
 async function loadSurat(id: string) {
@@ -62,11 +91,17 @@ export async function createSuratAction(formData: FormData) {
   const asalTujuan = str(formData.get("asalTujuan"));
   const ringkasan = str(formData.get("ringkasan")) || null;
   const kategoriSuratId = str(formData.get("kategoriSuratId")) || null;
+  const templateId = str(formData.get("templateId")) || null;
+  const arahArsip = parseArah(str(formData.get("arahArsip")), jenisSurat === "keluar" ? "tu" : "dekan");
   const tanggalSurat = str(formData.get("tanggalSurat"));
   const tanggalTerimaKirim = str(formData.get("tanggalTerimaKirim"));
+  const balasanDariId = str(formData.get("balasanDariId")) || null;
 
   if (!nomorSurat || !perihal || !asalTujuan || !tanggalSurat) {
     throw new Error("Nomor, perihal, asal/tujuan, dan tanggal wajib diisi.");
+  }
+  if (balasanDariId && jenisSurat !== "keluar") {
+    throw new Error("Balasan surat masuk harus berupa surat keluar.");
   }
 
   const tahunNomor = new Date(tanggalSurat).getFullYear();
@@ -91,29 +126,38 @@ export async function createSuratAction(formData: FormData) {
     holderId = user.id;
   }
 
-  const { data: surat, error } = await admin
-    .from("surat")
-    .insert({
-      jenis_surat: jenisSurat,
-      kategori_surat_id: kategoriSuratId,
-      nomor_surat: nomorSurat,
-      tahun_nomor: tahunNomor,
-      tanggal_surat: tanggalSurat,
-      tanggal_terima_kirim: tanggalTerimaKirim || tanggalSurat,
-      asal_tujuan: asalTujuan,
-      perihal,
-      ringkasan,
-      kode_tracking: kodeTracking,
-      current_holder_id: holderId,
-      status,
-      created_by: user.id,
-      file_arsip_key: fileMeta?.key ?? null,
-      file_arsip_mime: fileMeta?.mime ?? null,
-      file_arsip_size: fileMeta?.size ?? null,
-      file_arsip_checksum: fileMeta?.checksum ?? null,
-    })
-    .select("id")
-    .single();
+  const barisSurat = {
+    jenis_surat: jenisSurat,
+    kategori_surat_id: kategoriSuratId,
+    template_id: templateId,
+    arah_arsip: arahArsip,
+    nomor_surat: nomorSurat,
+    tahun_nomor: tahunNomor,
+    tanggal_surat: tanggalSurat,
+    tanggal_terima_kirim: tanggalTerimaKirim || tanggalSurat,
+    asal_tujuan: asalTujuan,
+    perihal,
+    ringkasan,
+    kode_tracking: kodeTracking,
+    kanal: str(formData.get("kanal")) || "softfile",
+    balasan_dari_id: balasanDariId,
+    current_holder_id: holderId,
+    status,
+    created_by: user.id,
+    file_arsip_key: fileMeta?.key ?? null,
+    file_arsip_mime: fileMeta?.mime ?? null,
+    file_arsip_size: fileMeta?.size ?? null,
+    file_arsip_checksum: fileMeta?.checksum ?? null,
+  };
+
+  let { data: surat, error } = await admin.from("surat").insert(barisSurat).select("id").single();
+  if (error && /balasan_dari_id|schema cache/i.test(error.message)) {
+    const { balasan_dari_id: _drop, ...tanpaBalasan } = barisSurat;
+    ({ data: surat, error } = await admin.from("surat").insert(tanpaBalasan).select("id").single());
+    if (!error && balasanDariId) {
+      // Kolom belum ada — jejak tetap dicatat di surat masuk di bawah.
+    }
+  }
 
   if (error || !surat) throw new Error(error?.message ?? "Gagal menyimpan surat.");
 
@@ -143,15 +187,71 @@ export async function createSuratAction(formData: FormData) {
     await logTracking({
       suratId: surat.id,
       status: "draf",
-      judul: "Draf surat keluar dibuat Tata Usaha",
-      keterangan: `Kode pelacakan ${kodeTracking} diterbitkan.`,
+      judul: balasanDariId
+        ? "Draf surat keluar (balasan) dibuat Tata Usaha"
+        : "Draf surat keluar dibuat Tata Usaha",
+      keterangan: balasanDariId
+        ? `Balasan untuk surat masuk. Kode ${kodeTracking}.`
+        : `Kode pelacakan ${kodeTracking} diterbitkan.`,
       actorId: user.id,
       actorNama: user.name,
     });
+    if (balasanDariId) {
+      await logTracking({
+        suratId: balasanDariId,
+        status: "kembali_tu",
+        judul: "Surat keluar balasan disusun Tata Usaha",
+        keterangan: `${nomorSurat} — menunggu paraf WD, pengesahan Dekan, lalu pengiriman.`,
+        actorId: user.id,
+        actorNama: user.name,
+        isPublic: true,
+      });
+      refreshAll(balasanDariId);
+    }
   }
 
   refreshAll(surat.id);
   return surat.id as string;
+}
+
+/** TU mengesahkan usulan sortir: kategori dan tujuan surat. */
+export async function sahkanSortirAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isTU(user)) throw new Error("Hanya Tata Usaha yang dapat mengesahkan sortir surat.");
+
+  const suratId = str(formData.get("suratId"));
+  const kategoriId = str(formData.get("kategoriSuratId"));
+  const arah = parseArah(str(formData.get("arahArsip")));
+  if (!suratId || !kategoriId) throw new Error("Kategori dan tujuan wajib dipilih.");
+
+  const surat = await loadSurat(suratId);
+  if (!surat) throw new Error("Surat tidak ditemukan.");
+  if (surat.status !== "menunggu_tu" && surat.status !== "valid_tu") {
+    throw new Error("Sortir hanya bisa diubah sebelum surat dikirim ke tujuan.");
+  }
+
+  const admin = createAdminClient();
+  const { data: kategori } = await admin.from("kategori_surat").select("nama").eq("id", kategoriId).maybeSingle();
+  if (!kategori) throw new Error("Kategori tidak ditemukan.");
+
+  const sudahValid = surat.status === "valid_tu";
+  const { error } = await admin
+    .from("surat")
+    .update({ kategori_surat_id: kategoriId, arah_arsip: arah, status: "valid_tu" })
+    .eq("id", suratId);
+  if (error) throw new Error(error.message);
+
+  await logTracking({
+    suratId,
+    status: "valid_tu",
+    judul: sudahValid ? "Sortir diperbarui Tata Usaha" : "Sortir disahkan Tata Usaha",
+    keterangan: `${kategori.nama} · ${arahLabel(arah)}`,
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: true,
+  });
+
+  refreshAll(suratId);
 }
 
 /* ─────────────────────── Surat Masuk: Dekan → WD → TU ─────────────────── */
@@ -190,16 +290,31 @@ export async function disposisiDekanAction(formData: FormData) {
 
   await admin
     .from("surat")
-    .update({ status: "di_wd", assigned_wd_id: wdUserId, current_holder_id: wdUserId })
+    .update({
+      status: "di_wd",
+      assigned_wd_id: wdUserId,
+      current_holder_id: wdUserId,
+      arah_arsip: parseArah(wd?.jabatan_struktural, "dekan"),
+    })
     .eq("id", suratId);
 
   await logTracking({
     suratId,
     status: "di_wd",
     judul: `Didisposisikan ke ${jabatanLabel(wd?.jabatan_struktural)}`,
+    keterangan: "Surat sudah di meja Wakil Dekan, menunggu tindak lanjut.",
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: true,
+  });
+  await logTracking({
+    suratId,
+    status: "di_wd",
+    judul: "Catatan disposisi (internal)",
     keterangan: catatan,
     actorId: user.id,
     actorNama: user.name,
+    isPublic: false,
   });
 
   const pantau = await userIdsByRoles(["super_admin", "admin_arsip"], user.id);
@@ -254,21 +369,31 @@ export async function tindakLanjutWdAction(formData: FormData) {
     suratId,
     status: "kembali_tu",
     judul: "Tindak lanjut Wakil Dekan selesai",
+    keterangan: "Berkas dikembalikan ke Tata Usaha untuk finalisasi.",
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: true,
+  });
+  await logTracking({
+    suratId,
+    status: "kembali_tu",
+    judul: "Catatan tindak lanjut (internal)",
     keterangan: catatan,
     actorId: user.id,
     actorNama: user.name,
+    isPublic: false,
   });
 
   const dekan = await getDekan();
   const targets = uniqueIds(
     [surat.created_by],
     dekan ? [dekan.id] : [],
-    await userIdsByRoles(["super_admin"], user.id),
+    await userIdsByRoles(["super_admin", "admin_arsip"], user.id),
   ).filter((id) => id !== user.id);
   await notifyUsers(targets, {
     tipe: "tindak_lanjut_selesai",
-    judul: "Tindak lanjut WD selesai — perlu finalisasi TU",
-    pesan: `${surat.nomor_surat} — ${surat.perihal}`,
+    judul: "Instruksi WD untuk TU",
+    pesan: `${surat.nomor_surat}: ${catatan.slice(0, 180)}`,
     linkPath: `/surat/${suratId}`,
   });
 
@@ -371,6 +496,17 @@ export async function parafWdAction(formData: FormData) {
   };
 
   const admin = createAdminClient();
+  const { data: markRow } = await admin
+    .from("users")
+    .select("paraf_mark")
+    .eq("id", user.id)
+    .maybeSingle();
+  const parafImage = (markRow?.paraf_mark as string | null) ?? null;
+  if (!parafImage) {
+    const { redirect } = await import("next/navigation");
+    redirect(`/profil?butuh=paraf&kembali=/surat/${suratId}`);
+  }
+
   await admin.from("surat_signature").insert({
     surat_id: suratId,
     token: newSignatureToken(),
@@ -380,6 +516,7 @@ export async function parafWdAction(formData: FormData) {
     penanda_jabatan: jabatanLabel(me?.jabatan_struktural),
     hash_sha256: computeSignatureHash(payload),
     payload,
+    paraf_image: parafImage as string,
     signed_at: signedAt,
   });
 
@@ -396,6 +533,14 @@ export async function parafWdAction(formData: FormData) {
     actorId: user.id,
     actorNama: user.name,
     isPublic: false,
+  });
+
+  await writeAudit({
+    actorId: user.id,
+    aksi: "paraf_wd",
+    entitas: "surat",
+    entitasId: suratId,
+    detail: { nomor: surat.nomor_surat },
   });
 
   const targets = uniqueIds(
@@ -461,6 +606,14 @@ export async function sahkanDekanAction(formData: FormData) {
   if (!surat || surat.jenis_surat !== "keluar" || surat.status !== "pengesahan_dekan") {
     throw new Error("Surat tidak dalam tahap pengesahan Dekan.");
   }
+  await requirePasskey(user.id, "ttd_ditolak", suratId);
+
+  const qrLayout = parseQrLayout({
+    page: Number(str(formData.get("qrPage")) || -1),
+    xPct: Number(str(formData.get("qrXPct")) || 72),
+    yPct: Number(str(formData.get("qrYPct")) || 78),
+    sizePct: Number(str(formData.get("qrSizePct")) || 14),
+  });
 
   const admin = createAdminClient();
   const me = await getUserBrief(user.id);
@@ -506,33 +659,105 @@ export async function sahkanDekanAction(formData: FormData) {
     hash: s.hash_sha256,
     token: s.token,
     signed_at: s.signed_at,
+    imagePng: s.paraf_image,
   }));
 
   const verifyUrl = `${await baseUrl()}/verifikasi/${token}`;
-  const pdf = await renderPengesahanPdf({
+  const lembar = await renderPengesahanPdf({
     surat: suratPayload(surat),
     signatures: lines,
     verifyUrl,
   });
 
-  await admin
-    .from("surat")
-    .update({
-      status: "terbit",
-      current_holder_id: surat.created_by,
-      is_signed: true,
-      signed_pdf_base64: pdf.toString("base64"),
-      signed_file_name: `pengesahan-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`,
-    })
-    .eq("id", suratId);
+  let isiTeksHash: string | null = null;
+  let isiTeksCanonical: string | null = null;
+  let fileChecksum = surat.file_arsip_checksum;
+  let signedPdf = lembar;
+  let signedName = `pengesahan-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
+
+  if (surat.file_arsip_key && (surat.file_arsip_mime ?? "").includes("pdf")) {
+    try {
+      const asli = await readStoredFile(surat.file_arsip_key);
+      fileChecksum = hashFileBuffer(asli);
+      const teks = await extractCanonicalFromPdf(asli);
+      isiTeksHash = teks.textHash;
+      isiTeksCanonical = teks.canonical.slice(0, 200_000);
+      const bertanda = await stampQrOnPdf(asli, verifyUrl, qrLayout);
+      // Gabung: surat ber-QR + lembar pengesahan di belakang
+      const gabung = await PDFDocument.create();
+      const a = await PDFDocument.load(bertanda);
+      const b = await PDFDocument.load(lembar);
+      const aPages = await gabung.copyPages(a, a.getPageIndices());
+      aPages.forEach((p) => gabung.addPage(p));
+      const bPages = await gabung.copyPages(b, b.getPageIndices());
+      bPages.forEach((p) => gabung.addPage(p));
+      signedPdf = Buffer.from(await gabung.save());
+      signedName = `surat-bertanda-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
+    } catch {
+      signedPdf = lembar;
+    }
+  }
+
+  const updateSurat: Record<string, unknown> = {
+    status: "terbit",
+    current_holder_id: surat.created_by,
+    is_signed: true,
+    signed_pdf_base64: signedPdf.toString("base64"),
+    signed_file_name: signedName,
+    file_arsip_checksum: fileChecksum,
+    qr_layout: qrLayout,
+  };
+  if (isiTeksHash) {
+    updateSurat.isi_teks_hash = isiTeksHash;
+    updateSurat.isi_teks_canonical = isiTeksCanonical;
+  }
+
+  let { error: updErr } = await admin.from("surat").update(updateSurat).eq("id", suratId);
+  if (updErr && /isi_teks|qr_layout|schema cache/i.test(updErr.message)) {
+    const { isi_teks_hash: _a, isi_teks_canonical: _b, qr_layout: _c, ...dasar } = updateSurat;
+    ({ error: updErr } = await admin.from("surat").update(dasar).eq("id", suratId));
+  }
+  if (updErr) throw new Error(updErr.message);
+
+  // Simpan preferensi layout QR Dekan untuk TTD berikutnya
+  const { error: prefErr } = await admin
+    .from("users")
+    .update({ ttd_qr_layout: qrLayout })
+    .eq("id", user.id);
+  if (prefErr && !/ttd_qr_layout|schema cache/i.test(prefErr.message)) {
+    /* non-fatal */
+  }
 
   await logTracking({
     suratId,
     status: "terbit",
     judul: "Disahkan & ditandatangani Dekan secara digital",
-    keterangan: "Dokumen dibubuhi QR verifikasi & hash SHA-256.",
+    keterangan:
+      "QR ditempel pada surat. Hash berkas + hash teks disimpan untuk cek keaslian (tahan kompresi bila teks sama).",
     actorId: user.id,
     actorNama: user.name,
+  });
+
+  await writeAudit({
+    actorId: user.id,
+    aksi: "ttd_dekan",
+    entitas: "surat",
+    entitasId: suratId,
+    detail: { nomor: surat.nomor_surat, hash },
+  });
+
+  void sendEmail({
+    to: user.email,
+    subject: `Tanda tangan digital: ${surat.nomor_surat}`,
+    text: `Halo ${user.name},\n\nAkun Dekan baru saja menandatangani surat "${surat.perihal}" (${surat.nomor_surat}).\nWaktu: ${new Date(signedAt).toLocaleString("id-ID")}.\nJika ini bukan Anda, segera ganti kata sandi dan hubungi Tata Usaha.\n`,
+  });
+
+  await notifyUser({
+    userId: user.id,
+    tipe: "ttd_dekan",
+    judul: "Tanda tangan digital tercatat",
+    pesan: `${surat.nomor_surat} — ${surat.perihal}. Jika bukan Anda, ganti kata sandi.`,
+    linkPath: `/surat/${suratId}`,
   });
 
   const targets = uniqueIds(
@@ -586,4 +811,169 @@ function suratPayload(s: SuratRow): SignPayload["surat"] {
     kode_tracking: s.kode_tracking,
     file_arsip_checksum: s.file_arsip_checksum,
   };
+}
+
+/** TU memotret surat kertas lalu menyimpannya sebagai PDF arsip. */
+export async function createScanSuratAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isTU(user)) throw new Error("Hanya Tata Usaha yang dapat memindai surat.");
+
+  const nomorSurat = str(formData.get("nomorSurat"));
+  const perihal = str(formData.get("perihal"));
+  const asalTujuan = str(formData.get("asalTujuan"));
+  const tanggalSurat = str(formData.get("tanggalSurat"));
+  const ringkasan = str(formData.get("ringkasan")) || null;
+  const templateId = str(formData.get("templateId")) || null;
+  const arahArsip = parseArah(str(formData.get("arahArsip")), "dekan");
+  const pages = formData
+    .getAll("halaman")
+    .filter((f): f is File => f instanceof File && f.size > 0);
+
+  if (!nomorSurat || !perihal || !asalTujuan || !tanggalSurat) {
+    throw new Error("Nomor, perihal, asal, dan tanggal wajib diisi.");
+  }
+  if (pages.length === 0) throw new Error("Ambil minimal satu foto halaman surat.");
+  if (pages.length > 6) throw new Error("Maksimal 6 halaman sekali pindai.");
+
+  const pdf = await PDFDocument.create();
+  for (const pageFile of pages) {
+    const bytes = new Uint8Array(await pageFile.arrayBuffer());
+    const image =
+      pageFile.type === "image/png" ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes);
+    const sheet = pdf.addPage([image.width, image.height]);
+    sheet.drawImage(image, { x: 0, y: 0, width: image.width, height: image.height });
+  }
+  const pdfBytes = await pdf.save();
+  const file = new File([Buffer.from(pdfBytes)], "scan-surat.pdf", { type: "application/pdf" });
+  const fileMeta = await storeFile("surat", file);
+
+  const tahunNomor = new Date(tanggalSurat).getFullYear();
+  const kodeTracking = await generateKodeTracking("masuk", tahunNomor);
+  const dekan = await getDekan();
+  const admin = createAdminClient();
+  const { data: surat, error } = await admin
+    .from("surat")
+    .insert({
+      jenis_surat: "masuk",
+      template_id: templateId,
+      arah_arsip: arahArsip,
+      nomor_surat: nomorSurat,
+      tahun_nomor: tahunNomor,
+      tanggal_surat: tanggalSurat,
+      tanggal_terima_kirim: tanggalSurat,
+      asal_tujuan: asalTujuan,
+      perihal,
+      ringkasan,
+      kode_tracking: kodeTracking,
+      kanal: "hardcopy",
+      current_holder_id: dekan?.id ?? null,
+      status: "menunggu_dekan",
+      created_by: user.id,
+      file_arsip_key: fileMeta.key,
+      file_arsip_mime: fileMeta.mime,
+      file_arsip_size: fileMeta.size,
+      file_arsip_checksum: fileMeta.checksum,
+    })
+    .select("id")
+    .single();
+  if (error || !surat) throw new Error(error?.message ?? "Gagal menyimpan hasil pindai.");
+
+  await logTracking({
+    suratId: surat.id,
+    status: "menunggu_dekan",
+    judul: "Surat kertas dipindai Tata Usaha",
+    keterangan: `${pages.length} halaman. Kode pelacakan ${kodeTracking}.`,
+    actorId: user.id,
+    actorNama: user.name,
+  });
+  if (dekan) {
+    await notifyUser({
+      userId: dekan.id,
+      tipe: "surat_menunggu_dekan",
+      judul: "Surat masuk menunggu disposisi",
+      pesan: `${nomorSurat} — ${perihal}`,
+      linkPath: `/surat/${surat.id}`,
+    });
+  }
+  refreshAll(surat.id);
+  return surat.id as string;
+}
+
+/** TU mengirim surat yang sudah valid/sortir ke tujuan. */
+export async function terimaSuratAplikasiAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isTU(user)) throw new Error("Hanya Tata Usaha yang dapat mengirim surat ke tujuan.");
+  const suratId = str(formData.get("suratId"));
+  const surat = await loadSurat(suratId);
+  if (!surat || surat.status !== "valid_tu" || !surat.kategori_surat_id) {
+    throw new Error("Sahkan sortir dulu hingga status menjadi Sortir disahkan Tata Usaha.");
+  }
+
+  const arah = surat.arah_arsip || "tu";
+  const admin = createAdminClient();
+  const label = `${surat.nomor_surat} — ${surat.perihal}`;
+
+  if (arah === "dekan") {
+    const dekan = await getDekan();
+    await admin
+      .from("surat")
+      .update({ status: "menunggu_dekan", current_holder_id: dekan?.id ?? null })
+      .eq("id", suratId);
+    await logTracking({
+      suratId,
+      status: "menunggu_dekan",
+      judul: "Diteruskan ke Dekan",
+      keterangan: "Surat sudah sampai di meja Dekan, menunggu disposisi.",
+      actorId: user.id,
+      actorNama: user.name,
+    });
+    if (dekan) {
+      await notifyUser({
+        userId: dekan.id,
+        tipe: "surat_menunggu_dekan",
+        judul: "Surat masuk menunggu disposisi",
+        pesan: label,
+        linkPath: `/surat/${suratId}`,
+      });
+    }
+    refreshAll(suratId);
+    return;
+  }
+
+  if (arah === "wd1" || arah === "wd2" || arah === "wd3") {
+    const wd = (await getWakilDekan()).find((row) => row.jabatan_struktural === arah);
+    if (!wd) throw new Error(`${arahLabel(arah)} belum memiliki akun aktif.`);
+    await admin
+      .from("surat")
+      .update({ status: "di_wd", assigned_wd_id: wd.id, current_holder_id: wd.id })
+      .eq("id", suratId);
+    await logTracking({
+      suratId,
+      status: "di_wd",
+      judul: `Diteruskan ke ${arahLabel(arah)}`,
+      keterangan: "Surat sudah sampai di meja tujuan, menunggu tindak lanjut.",
+      actorId: user.id,
+      actorNama: user.name,
+    });
+    await notifyUser({
+      userId: wd.id,
+      tipe: "disposisi_baru",
+      judul: "Surat masuk untuk Anda",
+      pesan: label,
+      linkPath: `/surat/${suratId}`,
+    });
+    refreshAll(suratId);
+    return;
+  }
+
+  await admin.from("surat").update({ status: "selesai", current_holder_id: null }).eq("id", suratId);
+  await logTracking({
+    suratId,
+    status: "selesai",
+    judul: `Disimpan untuk ${arahLabel(arah)}`,
+    keterangan: "Surat ini tidak diteruskan ke Dekan.",
+    actorId: user.id,
+    actorNama: user.name,
+  });
+  refreshAll(suratId);
 }

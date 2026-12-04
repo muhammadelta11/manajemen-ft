@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "crypto";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
+import type { QrLayout } from "@/lib/dokumen-integritas";
+import { DEFAULT_QR_LAYOUT } from "@/lib/dokumen-integritas";
 
 export type SignPayload = {
   surat: {
@@ -52,6 +54,8 @@ export type SignatureLine = {
   hash: string;
   token: string;
   signed_at: string;
+  /** PNG base64 coretan paraf (hanya untuk tipe paraf). */
+  imagePng?: string | null;
 };
 
 /**
@@ -114,21 +118,41 @@ export async function renderPengesahanPdf(input: {
   }
 
   y -= 10;
-  text("PENANDA TANGAN & PARAF", margin, y, 11, bold, deep);
+  text("PENGESAHAN", margin, y, 11, bold, deep);
   y -= 8;
   page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 1, color: deep });
-  y -= 20;
+  y -= 16;
 
-  for (const s of signatures) {
-    text(`${s.tipe === "tanda_tangan" ? "Ditandatangani" : "Diparaf"} oleh:`, margin, y, 9, font, muted);
-    y -= 15;
-    text(s.nama, margin, y, 11, bold, ink);
-    text(`(${s.jabatan})`, margin + bold.widthOfTextAtSize(s.nama, 11) + 8, y, 10, font, muted);
+  const dean = signatures.find((s) => s.tipe === "tanda_tangan");
+  const parafs = signatures.filter((s) => s.tipe === "paraf");
+
+  if (dean) {
+    text("Ditandatangani secara digital oleh", margin, y, 9, font, muted);
+    y -= 78;
+    let parafX = margin;
+    for (const p of parafs) {
+      if (p.imagePng) {
+        try {
+          const png = await pdf.embedPng(Buffer.from(p.imagePng, "base64"));
+          const boxW = 92;
+          const boxH = 48;
+          page.drawImage(png, { x: parafX, y: y + 18, width: boxW, height: boxH });
+          page.drawText(p.jabatan, { x: parafX, y: y + 8, size: 7, font, color: muted });
+          parafX += boxW + 12;
+        } catch {
+          /* gambar paraf rusak diabaikan */
+        }
+      }
+    }
+    y -= 4;
+    text(dean.nama, margin, y, 13, bold, ink);
     y -= 14;
-    text(`Waktu: ${new Date(s.signed_at).toLocaleString("id-ID")}`, margin, y, 9, font, muted);
+    text(dean.jabatan, margin, y, 10, font, muted);
+    y -= 14;
+    text(`Waktu: ${new Date(dean.signed_at).toLocaleString("id-ID")}`, margin, y, 9, font, muted);
     y -= 12;
-    text(`SHA-256: ${s.hash}`, margin, y, 7, font, muted);
-    y -= 24;
+    text(`SHA-256: ${dean.hash}`, margin, y, 7, font, muted);
+    y -= 22;
   }
 
   // QR Code → halaman verifikasi
@@ -154,6 +178,55 @@ export async function renderPengesahanPdf(input: {
 
   const bytes = await pdf.save();
   return Buffer.from(bytes);
+}
+
+/**
+ * Tempel QR verifikasi ke PDF surat asli pada posisi/ukuran yang dipilih Dekan.
+ * Halaman terakhir dipakai jika layout.page === -1.
+ */
+export async function stampQrOnPdf(
+  pdfBytes: Buffer,
+  verifyUrl: string,
+  layout: QrLayout = DEFAULT_QR_LAYOUT,
+): Promise<Buffer> {
+  const pdf = await PDFDocument.load(pdfBytes);
+  const pages = pdf.getPages();
+  if (!pages.length) throw new Error("PDF kosong.");
+
+  const pageIndex =
+    layout.page < 0
+      ? pages.length - 1
+      : Math.min(Math.max(0, layout.page), pages.length - 1);
+  const page = pages[pageIndex]!;
+  const { width, height } = page.getSize();
+  const short = Math.min(width, height);
+  const size = (layout.sizePct / 100) * short;
+  const x = (layout.xPct / 100) * width;
+  const yFromTop = (layout.yPct / 100) * height;
+  const y = height - yFromTop - size;
+
+  const qrDataUrl = await QRCode.toDataURL(verifyUrl, { margin: 1, width: 400 });
+  const qrPng = await pdf.embedPng(qrDataUrl);
+  page.drawRectangle({
+    x: x - 4,
+    y: y - 4,
+    width: size + 8,
+    height: size + 8,
+    color: rgb(1, 1, 1),
+    opacity: 0.92,
+  });
+  page.drawImage(qrPng, { x, y, width: size, height: size });
+
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  page.drawText("Scan verifikasi FT", {
+    x,
+    y: y - 12,
+    size: Math.max(6, size * 0.08),
+    font,
+    color: rgb(0.05, 0.25, 0.3),
+  });
+
+  return Buffer.from(await pdf.save());
 }
 
 function wrapText(

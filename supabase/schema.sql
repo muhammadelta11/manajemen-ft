@@ -10,10 +10,10 @@ create type public.jenis_pegawai as enum ('dosen', 'tendik');
 create type public.jabatan_struktural as enum ('dekan', 'wd1', 'wd2', 'wd3');
 create type public.jenis_surat as enum ('masuk', 'keluar');
 -- Status berjenjang:
---   Surat masuk : menunggu_dekan -> di_wd -> kembali_tu -> selesai/arsip
+--   Surat masuk : menunggu_tu (dari aplikasi) -> menunggu_dekan -> di_wd -> kembali_tu -> selesai/arsip
 --   Surat keluar: draf -> verifikasi_wd -> (revisi) -> pengesahan_dekan -> terbit -> arsip
 create type public.surat_status as enum (
-  'menunggu_dekan', 'di_wd', 'kembali_tu',
+  'menunggu_tu', 'valid_tu', 'menunggu_dekan', 'di_wd', 'kembali_tu',
   'draf', 'verifikasi_wd', 'revisi', 'pengesahan_dekan', 'terbit',
   'selesai', 'arsip', 'dibatalkan'
 );
@@ -76,6 +76,8 @@ create table public.users (
   prodi_id uuid references public.prodi(id),
   is_kaprodi boolean not null default false,
   is_active boolean not null default true,
+  paraf_mark text,
+  ttd_qr_layout jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -94,10 +96,21 @@ create table public.surat (
   butuh_disposisi boolean not null default false,
   -- Pelacakan publik (seperti resi): kode unik yang dibagikan ke pemohon
   kode_tracking text unique,
+  -- hardcopy = scan kertas di TU, softfile = berkas digital TU, aplikasi = kiriman pemohon
+  kanal text not null default 'softfile',
+  pemohon_nama text,
+  pemohon_kontak text,
+  pemohon_jenis text,           -- mahasiswa | dosen | eksternal
+  pemohon_identitas text,       -- NIM / NIP / NIDN
+  pemohon_prodi text,
+  keperluan text,               -- pengajuan | perizinan | undangan | keterangan | lainnya
+  ditujukan_ke text,            -- teks bebas dari pemohon
   -- Alur berjenjang
   current_holder_id uuid references public.users(id),   -- pihak yang sedang menangani
   assigned_wd_id uuid references public.users(id),        -- WD yang ditunjuk Dekan / pemaraf
   catatan_revisi text,                                     -- catatan revisi terakhir (surat keluar)
+  -- Surat keluar yang membalas surat masuk (opsional)
+  balasan_dari_id uuid references public.surat(id),
   -- Berkas arsip asli
   file_arsip_key text,
   file_arsip_mime text,
@@ -107,6 +120,10 @@ create table public.surat (
   is_signed boolean not null default false,
   signed_pdf_base64 text,
   signed_file_name text,
+  -- Integritas isi saat TTD (hash teks kanonik + layout QR terakhir)
+  isi_teks_hash text,
+  isi_teks_canonical text,
+  qr_layout jsonb,
   status public.surat_status not null default 'menunggu_dekan',
   created_by uuid not null references public.users(id),
   created_at timestamptz not null default now(),
@@ -144,10 +161,38 @@ create table public.surat_signature (
   penanda_jabatan text not null,
   hash_sha256 text not null,                  -- hash dari isi dokumen + identitas penanda
   payload jsonb not null,
+  paraf_image text,
   is_valid boolean not null default true,
   signed_at timestamptz not null default now()
 );
 create index surat_signature_surat_idx on public.surat_signature(surat_id);
+
+-- Wadah template surat (dikelola Tata Usaha / Super Admin). Mereka dapat
+-- mengunggah template milik sendiri (PDF/DOCX) dan/atau menyimpan teks badan surat.
+create table public.template_surat (
+  id uuid primary key default gen_random_uuid(),
+  nama text not null,
+  kode text,
+  jenis_surat public.jenis_surat not null default 'keluar',
+  kategori_surat_id uuid references public.kategori_surat(id),
+  perihal_default text,
+  konten text,
+  file_name text,
+  file_mime text,
+  file_size int,
+  file_base64 text,
+  is_active boolean not null default true,
+  created_by uuid references public.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index template_surat_active_idx on public.template_surat(is_active);
+
+alter table public.surat
+  add column template_id uuid references public.template_surat(id),
+  add column arah_arsip text not null default 'dekan';
+create index surat_arah_idx on public.surat(arah_arsip);
+create index surat_template_idx on public.surat(template_id);
 
 create table public.disposisi (
   id uuid primary key default gen_random_uuid(),
@@ -231,8 +276,23 @@ create table public.audit_logs (
   sebelum jsonb,
   sesudah jsonb,
   alasan text,
+  ip text,
+  user_agent text,
   created_at timestamptz not null default now()
 );
+
+-- Passkey WebAuthn milik pejabat (kunci privat tetap di perangkat mereka)
+create table public.webauthn_credentials (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  credential_id text not null unique,
+  public_key text not null,
+  counter bigint not null default 0,
+  transports text[],
+  device_name text,
+  created_at timestamptz not null default now()
+);
+create index webauthn_user_idx on public.webauthn_credentials(user_id);
 
 create table public.system_settings (
   key text primary key,
@@ -250,17 +310,27 @@ alter table public.kategori_surat enable row level security;
 alter table public.surat enable row level security;
 alter table public.surat_tracking enable row level security;
 alter table public.surat_signature enable row level security;
+alter table public.template_surat enable row level security;
 alter table public.disposisi enable row level security;
 alter table public.aktivitas_pegawai enable row level security;
 alter table public.aktivitas_validasi_log enable row level security;
 alter table public.notifications enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.audit_logs enable row level security;
+alter table public.webauthn_credentials enable row level security;
 alter table public.system_settings enable row level security;
 
 create policy "users_select_own" on public.users for select to authenticated
   using (id = auth.uid());
 create policy "notifications_own" on public.notifications for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Setelah reset schema, role aplikasi tidak otomatis punya hak atas tabel baru.
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant select on public.prodi, public.kategori_surat, public.tahun_akademik, public.semester to anon;
 
 -- Service role bypasses RLS (dipakai server actions setelah cek sesi)

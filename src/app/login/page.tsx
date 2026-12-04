@@ -2,7 +2,12 @@ import { LoginForm } from "@/components/login-form";
 
 export const instant = false;
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ sesi?: string }>;
+}) {
+  const { sesi } = await searchParams;
   return (
     <div className="relative flex min-h-screen overflow-hidden">
       <div className="absolute inset-0 bg-[linear-gradient(145deg,#07151d_0%,#0b2230_45%,#0d9488_100%)]" />
@@ -34,12 +39,23 @@ export default function LoginPage() {
               </p>
               <h2 className="font-display mt-2 text-2xl text-[var(--ink)]">Selamat datang kembali</h2>
               <p className="mt-1.5 text-sm text-[var(--muted)]">Gunakan akun demo fakultas Anda.</p>
+              {sesi === "habis" ? (
+                <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  Sesi pimpinan berakhir (30 menit). Silakan masuk lagi.
+                </p>
+              ) : null}
               <LoginForm />
               <a
-                href="/lacak"
+                href="/"
                 className="mt-4 block text-center text-xs font-semibold text-[var(--muted)] underline"
               >
-                Lacak surat tanpa login →
+                Kembali ke beranda
+              </a>
+              <a
+                href="/lacak"
+                className="mt-2 block text-center text-xs font-semibold text-[var(--muted)] underline"
+              >
+                Lacak surat tanpa login
               </a>
             </div>
           </div>

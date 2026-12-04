@@ -28,9 +28,20 @@ export type SuratRow = {
   ringkasan: string | null;
   butuh_disposisi: boolean;
   kode_tracking: string | null;
+  kanal: "hardcopy" | "softfile" | "aplikasi";
+  template_id: string | null;
+  arah_arsip: string;
+  pemohon_nama: string | null;
+  pemohon_kontak: string | null;
+  pemohon_jenis: string | null;
+  pemohon_identitas: string | null;
+  pemohon_prodi: string | null;
+  keperluan: string | null;
+  ditujukan_ke: string | null;
   current_holder_id: string | null;
   assigned_wd_id: string | null;
   catatan_revisi: string | null;
+  balasan_dari_id: string | null;
   file_arsip_key: string | null;
   file_arsip_mime: string | null;
   file_arsip_size: number | null;
@@ -38,6 +49,9 @@ export type SuratRow = {
   is_signed: boolean;
   signed_pdf_base64: string | null;
   signed_file_name: string | null;
+  isi_teks_hash: string | null;
+  isi_teks_canonical: string | null;
+  qr_layout: unknown | null;
   status: string;
   created_by: string;
   created_at: string;
@@ -67,6 +81,7 @@ export type SuratSignatureRow = {
   penanda_jabatan: string;
   hash_sha256: string;
   payload: unknown;
+  paraf_image: string | null;
   is_valid: boolean;
   signed_at: string;
 };
@@ -85,6 +100,23 @@ export type DisposisiRow = {
   catatan_tindak_lanjut: string | null;
   selesai_at: string | null;
   created_at: string;
+};
+
+export type TemplateSuratRow = {
+  id: string;
+  nama: string;
+  kode: string | null;
+  jenis_surat: "masuk" | "keluar";
+  kategori_surat_id: string | null;
+  perihal_default: string | null;
+  konten: string | null;
+  file_name: string | null;
+  file_mime: string | null;
+  file_size: number | null;
+  is_active: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type AktivitasRow = {

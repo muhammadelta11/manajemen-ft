@@ -47,6 +47,7 @@ export type MftStat = {
   delta: string;
   tone: "blue" | "green" | "purple" | "orange" | "teal";
   icon: "file" | "send" | "clipboard" | "check" | "bell";
+  href?: string;
 };
 
 export type MftActivity = {
@@ -104,6 +105,8 @@ function navFor(role: AppRole, isKaprodi: boolean) {
     return [
       ...base,
       { label: "Surat", href: "/surat", icon: FileText },
+      { label: "Arsip", href: "/arsip", icon: Archive },
+      { label: "Templat", href: "/template", icon: FilePlus2 },
       { label: "Pantau", href: "/disposisi", icon: Send },
       { label: "Agenda", href: "/agenda", icon: CalendarDays },
       { label: "Pengaturan", href: "/profil", icon: Settings },
@@ -113,6 +116,8 @@ function navFor(role: AppRole, isKaprodi: boolean) {
     return [
       ...base,
       { label: "Surat", href: "/surat", icon: FileText },
+      { label: "Arsip", href: "/arsip", icon: Archive },
+      { label: "Templat", href: "/template", icon: FilePlus2 },
       { label: "Disposisi", href: "/disposisi", icon: Send },
       { label: "Aktivitas", href: "/aktivitas", icon: BookOpen },
       { label: "Pengguna", href: "/users", icon: Users },
@@ -134,6 +139,7 @@ function navFor(role: AppRole, isKaprodi: boolean) {
       ...base,
       { label: "Disposisi", href: "/disposisi", icon: Send },
       { label: "Surat", href: "/surat", icon: FileText },
+      { label: "Arsip", href: "/arsip", icon: Archive },
       { label: "Kepegawaian", href: "/aktivitas", icon: BookOpen },
       { label: "Pengaturan", href: "/profil", icon: Settings },
     ];
@@ -209,10 +215,10 @@ export function ManajemenFTHome({
       </section>
 
       <section className="mft-stats-grid">
-        {stats.map(({ label, value, delta, icon, tone }) => {
+        {stats.map(({ label, value, delta, icon, tone, href }) => {
           const Icon = iconMap[icon];
-          return (
-            <article className="mft-stat-card" key={label}>
+          const body = (
+            <>
               <div className={`mft-stat-icon ${tone}`}>
                 <Icon size={20} />
               </div>
@@ -226,6 +232,15 @@ export function ManajemenFTHome({
                   <path d="M0 30 C18 30 19 18 34 20 S49 5 63 13 S83 31 110 9" />
                 </svg>
               </div>
+            </>
+          );
+          return href ? (
+            <Link className="mft-stat-card is-link" href={href} key={label}>
+              {body}
+            </Link>
+          ) : (
+            <article className="mft-stat-card" key={label}>
+              {body}
             </article>
           );
         })}
