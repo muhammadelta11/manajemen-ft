@@ -187,9 +187,9 @@ export async function createSuratAction(formData: FormData) {
   let holderId: string | null = null;
 
   if (jenisSurat === "masuk") {
-    const dekan = await getDekan();
-    status = "menunggu_dekan";
-    holderId = dekan?.id ?? null;
+    // Softfile masuk via TU juga masuk antrean sortir dulu (sama jalur publik/scan).
+    status = "menunggu_tu";
+    holderId = user.id;
   } else {
     status = "draf";
     holderId = user.id;
@@ -235,22 +235,11 @@ export async function createSuratAction(formData: FormData) {
   if (jenisSurat === "masuk") {
     await logTracking({
       suratId: surat.id,
-      status: "menunggu_dekan",
-      judul: "Surat diterima & diregistrasi Tata Usaha",
-      keterangan: `Kode pelacakan ${kodeTracking} diterbitkan.`,
+      status: "menunggu_tu",
+      judul: "Surat masuk dicatat Tata Usaha",
+      keterangan: `Kode pelacakan ${kodeTracking}. Menunggu sortir manual.`,
       actorId: user.id,
       actorNama: user.name,
-    });
-    const dekan = await getDekan();
-    const targets = uniqueIds(
-      dekan ? [dekan.id] : [],
-      await userIdsByRoles(["super_admin"], user.id),
-    );
-    await notifyUsers(targets, {
-      tipe: "surat_menunggu_dekan",
-      judul: "Surat masuk menunggu disposisi",
-      pesan: label,
-      linkPath: `/surat/${surat.id}`,
     });
   } else {
     await logTracking({
@@ -904,7 +893,6 @@ export async function createScanSuratAction(formData: FormData) {
   const asalTujuan = str(formData.get("asalTujuan"));
   const tanggalSurat = str(formData.get("tanggalSurat"));
   const ringkasan = str(formData.get("ringkasan")) || null;
-  const templateId = str(formData.get("templateId")) || null;
   const arahArsip = parseArah(str(formData.get("arahArsip")), "dekan");
   const pages = formData
     .getAll("halaman")
@@ -930,13 +918,12 @@ export async function createScanSuratAction(formData: FormData) {
 
   const tahunNomor = new Date(tanggalSurat).getFullYear();
   const kodeTracking = await generateKodeTracking("masuk", tahunNomor);
-  const dekan = await getDekan();
   const admin = createAdminClient();
+  // Jalur kertas: scan → PDF → sortir manual (sama seperti softfile publik), baru dikirim.
   const { data: surat, error } = await admin
     .from("surat")
     .insert({
       jenis_surat: "masuk",
-      template_id: templateId,
       arah_arsip: arahArsip,
       nomor_surat: nomorSurat,
       tahun_nomor: tahunNomor,
@@ -947,8 +934,8 @@ export async function createScanSuratAction(formData: FormData) {
       ringkasan,
       kode_tracking: kodeTracking,
       kanal: "hardcopy",
-      current_holder_id: dekan?.id ?? null,
-      status: "menunggu_dekan",
+      current_holder_id: user.id,
+      status: "menunggu_tu",
       created_by: user.id,
       file_arsip_key: fileMeta.key,
       file_arsip_mime: fileMeta.mime,
@@ -961,23 +948,14 @@ export async function createScanSuratAction(formData: FormData) {
 
   await logTracking({
     suratId: surat.id,
-    status: "menunggu_dekan",
+    status: "menunggu_tu",
     judul: "Surat kertas dipindai Tata Usaha",
-    keterangan: `${pages.length} halaman. Kode pelacakan ${kodeTracking}.`,
+    keterangan: `${pages.length} halaman digabung PDF. Kode ${kodeTracking}. Serahkan kode ke pengantar, lalu sortir.`,
     actorId: user.id,
     actorNama: user.name,
   });
-  if (dekan) {
-    await notifyUser({
-      userId: dekan.id,
-      tipe: "surat_menunggu_dekan",
-      judul: "Surat masuk menunggu disposisi",
-      pesan: `${nomorSurat} — ${perihal}`,
-      linkPath: `/surat/${surat.id}`,
-    });
-  }
   refreshAll(surat.id);
-  return surat.id as string;
+  return { id: surat.id as string, kode: kodeTracking };
 }
 
 /** TU mengirim surat yang sudah valid/sortir ke tujuan. */

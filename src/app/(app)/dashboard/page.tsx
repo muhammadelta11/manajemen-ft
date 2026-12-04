@@ -189,11 +189,11 @@ async function buildDashboard(user: SessionUser) {
     const quickActions: MftQuickAction[] =
       user.role === "admin_arsip"
         ? [
-            { label: "Scan Kertas", desc: "Foto surat hardfile", href: "/surat/scan", icon: "plus", tone: "blue" },
-            { label: "Meja Surat", desc: "Kelola semua surat", href: "/surat", icon: "file", tone: "green" },
-            { label: "Surat Keluar", desc: "Upload PDF & ajukan", href: "/surat/baru?jenis=keluar", icon: "send", tone: "purple" },
-            { label: "Templat Surat", desc: "Pasang jenis surat TU", href: "/template", icon: "file", tone: "teal" },
-            { label: "Arsip Surat", desc: "Masuk dan keluar per rak", href: "/arsip", icon: "file", tone: "orange" },
+            { label: "Sortir masuk", desc: "Dari /kirim atau hasil scan", href: "/surat?kotak=periksa", icon: "clipboard", tone: "orange" },
+            { label: "Scan kertas", desc: "Foto → PDF → sortir", href: "/surat/scan", icon: "plus", tone: "blue" },
+            { label: "Buat surat keluar", desc: "Word → PDF → unggah", href: "/surat/baru?jenis=keluar", icon: "send", tone: "purple" },
+            { label: "Meja Surat", desc: "Semua kotak", href: "/surat", icon: "file", tone: "green" },
+            { label: "Arsip Surat", desc: "Masuk dan keluar per rak", href: "/arsip", icon: "file", tone: "teal" },
             { label: "Agenda & Ekspor", desc: "Jadwal dan laporan", href: "/agenda", icon: "calendar", tone: "orange" },
           ]
         : [

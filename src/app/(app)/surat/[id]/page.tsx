@@ -32,6 +32,7 @@ import { ARAH_ARSIP, arahLabel } from "@/lib/arsip-rak";
 import { usulkanSortir } from "@/lib/sortir-surat";
 import { keperluanLabel, pemohonJenisLabel } from "@/lib/kirim-meta";
 import { parseQrLayout } from "@/lib/dokumen-integritas";
+import { ResiKodePanel } from "@/components/resi-kode-panel";
 import type { SuratSignatureRow, SuratTrackingRow } from "@/lib/types";
 
 export const instant = false;
@@ -171,6 +172,15 @@ export default async function SuratDetailPage({
           ) : null}
         </div>
       </div>
+
+      {isTU(user) && isMasuk && surat.kode_tracking && surat.kanal === "hardcopy" ? (
+        <ResiKodePanel
+          kode={surat.kode_tracking}
+          nomorSurat={surat.nomor_surat}
+          perihal={surat.perihal}
+          compact
+        />
+      ) : null}
 
       <section className="grid gap-3 rounded-xl border border-stone-200 bg-white/80 p-5 text-sm sm:grid-cols-2">
         <Field label="Asal/tujuan" value={surat.asal_tujuan} />

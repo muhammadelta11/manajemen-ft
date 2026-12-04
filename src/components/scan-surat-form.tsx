@@ -1,9 +1,10 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createScanSuratAction } from "@/app/actions/surat";
 import { bacaSuratAction } from "@/app/actions/baca-surat";
+import { ResiKodePanel } from "@/components/resi-kode-panel";
 import { SubmitButton } from "@/components/submit-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,12 +13,15 @@ import { ARAH_ARSIP } from "@/lib/arsip-rak";
 
 type Shot = { id: string; url: string; file: File };
 
-export function ScanSuratForm({ templat }: { templat: { id: string; nama: string }[] }) {
+export function ScanSuratForm() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const [resi, setResi] = useState<{ id: string; kode: string; perihal: string; nomor: string } | null>(
+    null,
+  );
   const [meta, setMeta] = useState({
     nomorSurat: "",
     tanggalSurat: "",
@@ -26,7 +30,6 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
     ringkasan: "",
   });
   const [pending, start] = useTransition();
-  const router = useRouter();
 
   async function addFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -78,12 +81,46 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
     for (const shot of shots) formData.append("halaman", shot.file);
     start(async () => {
       try {
-        const id = await createScanSuratAction(formData);
-        router.push(`/surat/${id}`);
+        const result = await createScanSuratAction(formData);
+        setResi({
+          id: result.id,
+          kode: result.kode,
+          perihal: meta.perihal,
+          nomor: meta.nomorSurat,
+        });
       } catch (e) {
         setError(e instanceof Error ? e.message : "Gagal menyimpan pindaian.");
       }
     });
+  }
+
+  if (resi) {
+    return (
+      <div className="space-y-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Berhasil dipindai</p>
+          <h2 className="font-display text-2xl">Serahkan kode ke pengantar</h2>
+          <p className="mt-1 text-sm text-[var(--muted)]">
+            Sama seperti pengirim lewat /kirim: pengantar hardfile juga dapat kode untuk melacak di /lacak.
+          </p>
+        </div>
+        <ResiKodePanel kode={resi.kode} nomorSurat={resi.nomor} perihal={resi.perihal} />
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <Link
+            href={`/surat/${resi.id}`}
+            className="inline-flex h-11 items-center rounded-xl bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+          >
+            Lanjut sortir surat
+          </Link>
+          <Link
+            href="/surat/scan"
+            className="inline-flex h-11 items-center rounded-xl border border-[var(--line)] bg-white px-4 text-sm font-semibold"
+          >
+            Scan surat berikutnya
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -91,7 +128,8 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
       <section className="panel p-5">
         <h2 className="text-lg font-semibold">1. Foto surat kertas</h2>
         <p className="mt-1 text-sm text-[var(--muted)]">
-          Letakkan surat di tempat terang. Satu foto per halaman, maksimal 6 halaman.
+          Letakkan surat di tempat terang. Satu foto per halaman, maksimal 6 halaman. Setelah simpan, sistem
+          menerbitkan kode pelacakan untuk diserahkan ke pengantar.
         </p>
         <input
           ref={inputRef}
@@ -138,23 +176,7 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
         </p>
         {hint ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">{hint}</p> : null}
         <div className="space-y-1.5">
-          <Label htmlFor="templateId">Jenis surat</Label>
-          <select
-            id="templateId"
-            name="templateId"
-            className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
-            defaultValue=""
-          >
-            <option value="">Belum dikelompokkan</option>
-            {templat.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.nama}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="arahArsip">Rak arsip</Label>
+          <Label htmlFor="arahArsip">Usulan tujuan</Label>
           <select
             id="arahArsip"
             name="arahArsip"
@@ -168,6 +190,9 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
               </option>
             ))}
           </select>
+          <p className="text-xs text-stone-500">
+            Bisa diubah saat sortir. Surat belum dikirim ke pejabat sampai sortir disahkan.
+          </p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="nomorSurat">Nomor surat</Label>
@@ -223,7 +248,7 @@ export function ScanSuratForm({ templat }: { templat: { id: string; nama: string
         </div>
         {error ? <p className="text-sm text-red-700">{error}</p> : null}
         <SubmitButton disabled={pending} pendingLabel="Menyimpan pindaian…">
-          Simpan & teruskan ke Dekan
+          Simpan PDF & terbitkan kode
         </SubmitButton>
       </section>
     </form>

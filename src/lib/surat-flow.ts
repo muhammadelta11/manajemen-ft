@@ -1,7 +1,9 @@
 /**
  * Mesin status surat berjenjang (pure, aman diimpor di client & server).
  *
- * Surat masuk : menunggu_tu → valid_tu → menunggu_dekan / di_wd → … → selesai
+ * Surat masuk (2 jalur):
+ *   - Publik /kirim (softfile) → menunggu_tu → sortir → kirim tujuan
+ *   - TU scan kertas → PDF → menunggu_tu → sortir → kirim tujuan
  * Surat keluar: draf → verifikasi_wd → (revisi ⇄) → pengesahan_dekan → terbit → arsip
  *
  * Prinsip: setiap aksi penting = ganti status + jejak waktu (judul status ≈ judul riwayat).

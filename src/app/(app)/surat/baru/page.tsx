@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/session";
 import { canManageSurat } from "@/lib/rbac";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CatatSuratForm } from "@/components/catat-surat-form";
 import { SuratKeluarForm } from "@/components/surat-keluar-form";
 
 export const instant = false;
@@ -18,7 +17,11 @@ export default async function SuratBaruPage({
 
   const { balasanDari, jenis } = await searchParams;
   const admin = createAdminClient();
-  const modeKeluar = Boolean(balasanDari) || jenis === "keluar" || !jenis;
+
+  // Surat masuk Softfile = publik /kirim; kertas = /surat/scan. Tidak ada form "catat masuk" terpisah.
+  if (jenis === "masuk" && !balasanDari) {
+    redirect("/surat/scan");
+  }
 
   if (balasanDari) {
     const [{ data: masuk }, { data: disposisi }, { data: balasanAktif }] = await Promise.all([
@@ -95,7 +98,10 @@ export default async function SuratBaruPage({
             >
               Kembali ke surat masuk
             </Link>
-            <Link href="/surat/baru?jenis=keluar" className="inline-flex h-10 items-center rounded-lg border px-4 text-sm font-semibold">
+            <Link
+              href="/surat/baru?jenis=keluar"
+              className="inline-flex h-10 items-center rounded-lg border px-4 text-sm font-semibold"
+            >
               Buat surat keluar mandiri
             </Link>
           </div>
@@ -125,47 +131,21 @@ export default async function SuratBaruPage({
     );
   }
 
-  if (modeKeluar && jenis !== "masuk") {
-    return (
-      <div className="mx-auto max-w-2xl space-y-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
-            <h1 className="font-display text-3xl">Buat surat keluar</h1>
-            <p className="mt-1 text-sm text-stone-600">
-              Mandiri atau dari perintah langsung — tidak harus ada surat masuk. Upload PDF wajib.
-            </p>
-          </div>
-          <Link href="/surat/baru?jenis=masuk" className="text-sm font-semibold text-[var(--brand-deep)] underline">
-            Catat surat masuk
-          </Link>
-        </div>
-        <SuratKeluarForm />
-      </div>
-    );
-  }
-
-  const [{ data: kategori }, { data: templat }] = await Promise.all([
-    admin.from("kategori_surat").select("id, nama").eq("is_active", true).order("nama", { ascending: true }),
-    admin
-      .from("template_surat")
-      .select("id, nama, jenis_surat, kategori_surat_id, perihal_default, konten, file_name")
-      .eq("is_active", true)
-      .order("nama", { ascending: true }),
-  ]);
-
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl">Catat surat masuk</h1>
-          <p className="text-sm text-stone-600">Registrasi softfile/scan di meja TU.</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
+          <h1 className="font-display text-3xl">Buat surat keluar</h1>
+          <p className="mt-1 text-sm text-stone-600">
+            Word → PDF → unggah. Mandiri atau dari perintah pejabat — tidak harus ada surat masuk.
+          </p>
         </div>
-        <Link href="/surat/baru?jenis=keluar" className="text-sm font-semibold text-[var(--brand-deep)] underline">
-          Buat surat keluar
+        <Link href="/surat/scan" className="text-sm font-semibold text-[var(--brand-deep)] underline">
+          Scan surat masuk
         </Link>
       </div>
-      <CatatSuratForm kategori={kategori ?? []} templat={templat ?? []} />
+      <SuratKeluarForm />
     </div>
   );
 }
