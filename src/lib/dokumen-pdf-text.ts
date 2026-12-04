@@ -67,25 +67,28 @@ export async function extractCanonicalFromPdf(
   };
 }
 
-async function ocrPdfPageImages(bytes: Uint8Array): Promise<string> {
-  let png: Buffer | null = null;
+async function extractPrimaryPagePng(bytes: Uint8Array): Promise<Buffer | null> {
   try {
     const proxy = await getDocumentProxy(new Uint8Array(bytes));
     const pageCount = proxy.numPages || 1;
     const embedded = await extractImages(new Uint8Array(bytes), 1, { format: "png" });
     const best = [...embedded].sort((a, b) => b.width * b.height - a.width * a.height)[0];
     if (best && best.width >= 400 && best.height >= 400) {
-      png = Buffer.from(best.data);
+      return Buffer.from(best.data);
     }
-    if (!png && pageCount > 1) {
+    if (pageCount > 1) {
       const last = await extractImages(new Uint8Array(bytes), pageCount, { format: "png" });
       const b2 = [...last].sort((a, b) => b.width * b.height - a.width * a.height)[0];
-      if (b2 && b2.width >= 400 && b2.height >= 400) png = Buffer.from(b2.data);
+      if (b2 && b2.width >= 400 && b2.height >= 400) return Buffer.from(b2.data);
     }
   } catch (err) {
-    console.warn("[extractCanonicalFromPdf] extractImages", err);
+    console.warn("[pdfPrimaryImage] extractImages", err);
   }
+  return null;
+}
 
+async function ocrPdfPageImages(bytes: Uint8Array): Promise<string> {
+  let png = await extractPrimaryPagePng(bytes);
   if (!png) return "";
 
   try {
@@ -108,3 +111,50 @@ async function ocrPdfPageImages(bytes: Uint8Array): Promise<string> {
     await worker.terminate();
   }
 }
+
+/**
+ * Difference hash halaman (gambar utama) — menangkap ubahan visual kecil
+ * yang sering luput OCR (misalnya titik tambahan).
+ */
+export async function pdfPageVisualHash(buffer: Buffer): Promise<bigint | null> {
+  const bytes = new Uint8Array(buffer);
+  const png = await extractPrimaryPagePng(bytes);
+  if (!png) return null;
+
+  try {
+    const { default: sharp } = await import("sharp");
+    const { data } = await sharp(png)
+      .rotate()
+      .greyscale()
+      .resize(17, 16, { fit: "fill" })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    let hash = 0n;
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        const left = data[y * 17 + x] ?? 0;
+        const right = data[y * 17 + x + 1] ?? 0;
+        hash = (hash << 1n) | (left < right ? 1n : 0n);
+      }
+    }
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+export function visualHashDistance(a: bigint, b: bigint): number {
+  let x = a ^ b;
+  let count = 0;
+  while (x > 0n) {
+    count += Number(x & 1n);
+    x >>= 1n;
+  }
+  return count;
+}
+
+/** Ubahan visual kecil (titik/coretan ringan). */
+export const VISUAL_TINY_MAX = 14;
+/** Perbedaan besar — tipikal re-render convert. */
+export const VISUAL_RERENDER_MIN = 36;

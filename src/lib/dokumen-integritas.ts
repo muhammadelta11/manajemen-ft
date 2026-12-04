@@ -137,6 +137,11 @@ export function nilaiIntegritas(input: {
   /** Teks resmi (canonical) — untuk fuzzy match setelah convert/OCR */
   expectedCanonical?: string | null;
   uploadedCanonical?: string | null;
+  /**
+   * Jarak hash visual halaman (0 = sama).
+   * Kecil = ubahan tipis (titik); besar = re-render convert.
+   */
+  visualDistance?: number | null;
 }): HasilIntegritas {
   if (!input.signed) {
     return {
@@ -163,6 +168,24 @@ export function nilaiIntegritas(input: {
       deskripsi: "Berkas sama persis 100% dengan dokumen yang diterbitkan fakultas.",
       fileCocok: true,
       teksCocok: true,
+      teksHash: input.uploadedTextHash,
+      fileHash: input.uploadedFileHash,
+    };
+  }
+
+  const visual = input.visualDistance ?? null;
+  const visualTiny = visual !== null && visual > 0 && visual <= 14;
+  const visualRerender = visual !== null && visual >= 36;
+
+  // Ubahan visual kecil (titik dll) — OCR sering melewatkan, hash gambar menangkapnya
+  if (visualTiny) {
+    return {
+      tingkat: "teks_berubah",
+      label: "Tidak sah — ada perubahan pada dokumen",
+      deskripsi:
+        "Terdeteksi perbedaan visual kecil dibanding dokumen asli (misalnya penambahan titik/karakter). Berkas tidak dianggap salinan sah.",
+      fileCocok: false,
+      teksCocok: false,
       teksHash: input.uploadedTextHash,
       fileHash: input.uploadedFileHash,
     };
@@ -198,7 +221,6 @@ export function nilaiIntegritas(input: {
   const uploadedCanon = (input.uploadedCanonical ?? "").trim();
   if (expectedCanon && uploadedCanon) {
     const dist = boundedEditDistance(expectedCanon, uploadedCanon, 12);
-    // Ubahan kecil (titik, spasi, 1–2 karakter) = terdeteksi sebagai perubahan
     if (dist >= 1 && dist <= 8) {
       return {
         tingkat: "teks_berubah",
@@ -213,8 +235,8 @@ export function nilaiIntegritas(input: {
     }
 
     const sim = textSimilarity(expectedCanon, uploadedCanon);
-    // Banyak perbedaan tersebar + token masih mirip → tipikal convert/OCR, bukan suntingan kecil
-    if (dist > 8 && sim >= TEXT_SIMILARITY_OK) {
+    // Convert/re-render: jarak teks besar + token mirip (+ visual berubah besar bila ada)
+    if (dist > 8 && sim >= TEXT_SIMILARITY_OK && (visualRerender || visual === null)) {
       return {
         tingkat: "teks_sah",
         label: "Sah — isi sama, bukan berkas murni",

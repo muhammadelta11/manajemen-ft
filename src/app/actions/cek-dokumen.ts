@@ -6,7 +6,12 @@ import {
   nilaiIntegritas,
   type HasilIntegritas,
 } from "@/lib/dokumen-integritas";
-import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
+import {
+  extractCanonicalFromPdf,
+  hashFileBuffer,
+  pdfPageVisualHash,
+  visualHashDistance,
+} from "@/lib/dokumen-pdf-text";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
@@ -497,6 +502,20 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   const isSigned = Boolean(surat.is_signed);
   const qrAsli = Boolean(sigToken && signatureOk);
 
+  // Sidik visual vs PDF bertanda (bukan berkas pra-TTD) agar QR/paraf tidak dianggap “beda besar”
+  let visualDistance: number | null = null;
+  if (!matchedSignedPdf && isPdf && surat.signed_pdf_base64) {
+    try {
+      const uploadVisual = await pdfPageVisualHash(buffer);
+      const resmiVisual = await pdfPageVisualHash(Buffer.from(surat.signed_pdf_base64, "base64"));
+      if (uploadVisual !== null && resmiVisual !== null) {
+        visualDistance = visualHashDistance(uploadVisual, resmiVisual);
+      }
+    } catch {
+      visualDistance = null;
+    }
+  }
+
   const integritas = nilaiIntegritas({
     signed: isSigned && signatureOk,
     expectedFileHash: expectedFile,
@@ -506,6 +525,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     textReadable,
     expectedCanonical,
     uploadedCanonical,
+    visualDistance,
   });
 
   const manipulasi = qrAsli && !integritas.fileCocok && integritas.teksCocok === false;

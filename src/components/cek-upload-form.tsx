@@ -7,11 +7,27 @@ import { cekDokumenUploadAction, type HasilCekDokumen } from "@/app/actions/cek-
 import { Button } from "@/components/ui/button";
 
 const TONE: Record<string, string> = {
-  identik: "text-emerald-700",
-  teks_sah: "text-teal-800",
+  identik: "text-emerald-800",
+  teks_sah: "text-amber-800",
   teks_berubah: "text-rose-800",
   tidak_terbaca: "text-amber-800",
   belum_ditandatangani: "text-amber-800",
+};
+
+const PANEL: Record<string, string> = {
+  identik: "border border-emerald-300 bg-emerald-50",
+  teks_sah: "border border-amber-300 bg-amber-50",
+  teks_berubah: "border border-rose-300 bg-rose-50",
+  tidak_terbaca: "border border-amber-200 bg-amber-50/70",
+  belum_ditandatangani: "border border-amber-200 bg-amber-50/70",
+};
+
+const ICON: Record<string, string> = {
+  identik: "bg-emerald-100 text-emerald-700",
+  teks_sah: "bg-amber-100 text-amber-800",
+  teks_berubah: "bg-rose-100 text-rose-700",
+  tidak_terbaca: "bg-amber-100 text-amber-800",
+  belum_ditandatangani: "bg-amber-100 text-amber-800",
 };
 
 const SCAN_STEPS = ["Membaca berkas", "Mencocokkan arsip", "Membandingkan isi", "Memeriksa pengesahan"] as const;
@@ -62,12 +78,16 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
 
   const scanning = pending || (hasil !== null && !reveal);
   const manipulasi = Boolean(hasil?.manipulasi);
+  const tingkat = hasil?.integritas.tingkat ?? "";
+  const murni = tingkat === "identik";
+  const convert = tingkat === "teks_sah";
+  const berubah = tingkat === "teks_berubah" || manipulasi;
   const verdictOk =
     Boolean(hasil?.found) &&
     !manipulasi &&
     Boolean(hasil?.signatureOk) &&
     Boolean(hasil?.parafOk) &&
-    (hasil?.integritas.tingkat === "identik" || hasil?.integritas.tingkat === "teks_sah");
+    (murni || convert);
 
   return (
     <div className="space-y-4">
@@ -150,24 +170,28 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
       {reveal && hasil ? (
         <div
           className={`cek-result-in space-y-3 rounded-2xl p-6 shadow-xl ${
-            manipulasi ? "border border-rose-400 bg-rose-50" : "bg-white"
+            !hasil.found
+              ? "border border-rose-300 bg-rose-50"
+              : manipulasi || berubah
+                ? PANEL.teks_berubah
+                : PANEL[tingkat] ?? "bg-white"
           }`}
         >
           <div className="flex justify-center">
             <div
               className={`flex h-14 w-14 items-center justify-center rounded-full ${
-                verdictOk
-                  ? "bg-emerald-100 text-emerald-700"
-                  : manipulasi
+                !hasil.found
+                  ? "bg-rose-100 text-rose-700"
+                  : manipulasi || berubah
                     ? "bg-rose-700 text-white"
-                    : hasil.found
-                      ? "bg-amber-100 text-amber-800"
-                      : "bg-rose-100 text-rose-700"
+                    : ICON[tingkat] ?? "bg-stone-100 text-stone-700"
               }`}
             >
-              {verdictOk ? (
+              {murni && verdictOk ? (
                 <ShieldCheck className="cek-check-pop h-8 w-8" aria-hidden />
-              ) : manipulasi ? (
+              ) : convert && verdictOk ? (
+                <AlertTriangle className="cek-check-pop h-8 w-8" aria-hidden />
+              ) : manipulasi || berubah ? (
                 <AlertTriangle className="cek-check-pop h-8 w-8" aria-hidden />
               ) : (
                 <X className="cek-check-pop h-7 w-7" aria-hidden />
@@ -183,12 +207,26 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
             <>
               <p
                 className={`text-center text-lg font-bold ${
-                  manipulasi ? "text-rose-800" : TONE[hasil.integritas.tingkat] ?? "text-stone-800"
+                  manipulasi || berubah
+                    ? TONE.teks_berubah
+                    : TONE[tingkat] ?? "text-stone-800"
                 }`}
               >
                 {hasil.integritas.label}
               </p>
-              <p className="text-center text-sm text-stone-600">{hasil.integritas.deskripsi}</p>
+              <p
+                className={`text-center text-sm ${
+                  murni
+                    ? "text-emerald-800/80"
+                    : convert
+                      ? "text-amber-900/80"
+                      : berubah
+                        ? "text-rose-800/80"
+                        : "text-stone-600"
+                }`}
+              >
+                {hasil.integritas.deskripsi}
+              </p>
 
               <div className="rounded-xl bg-white px-4 py-3 text-center ring-1 ring-stone-200">
                 <p className="font-medium text-stone-900">{hasil.perihal}</p>
