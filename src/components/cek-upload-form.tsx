@@ -80,14 +80,13 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
   const manipulasi = Boolean(hasil?.manipulasi);
   const tingkat = hasil?.integritas.tingkat ?? "";
   const murni = tingkat === "identik";
-  const convert = tingkat === "teks_sah";
-  const berubah = tingkat === "teks_berubah" || manipulasi;
+  const berubah = tingkat === "teks_berubah" || manipulasi || (!murni && Boolean(hasil?.found));
   const verdictOk =
     Boolean(hasil?.found) &&
     !manipulasi &&
     Boolean(hasil?.signatureOk) &&
     Boolean(hasil?.parafOk) &&
-    (murni || convert);
+    murni;
 
   return (
     <div className="space-y-4">
@@ -189,8 +188,6 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
             >
               {murni && verdictOk ? (
                 <ShieldCheck className="cek-check-pop h-8 w-8" aria-hidden />
-              ) : convert && verdictOk ? (
-                <AlertTriangle className="cek-check-pop h-8 w-8" aria-hidden />
               ) : manipulasi || berubah ? (
                 <AlertTriangle className="cek-check-pop h-8 w-8" aria-hidden />
               ) : (
@@ -216,13 +213,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
               </p>
               <p
                 className={`text-center text-sm ${
-                  murni
-                    ? "text-emerald-800/80"
-                    : convert
-                      ? "text-amber-900/80"
-                      : berubah
-                        ? "text-rose-800/80"
-                        : "text-stone-600"
+                  murni ? "text-emerald-800/80" : berubah ? "text-rose-800/80" : "text-stone-600"
                 }`}
               >
                 {hasil.integritas.deskripsi}
@@ -241,16 +232,13 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
                   label="QR resmi"
                 />
                 <ResultRow
-                  ok={hasil.integritas.teksCocok === true}
-                  danger={hasil.integritas.teksCocok === false}
-                  warn={hasil.integritas.teksCocok === null}
+                  ok={hasil.integritas.fileCocok === true}
+                  danger={hasil.integritas.fileCocok === false}
                   delay="80ms"
                   label={
-                    hasil.integritas.teksCocok === true
-                      ? "Isi teks sesuai"
-                      : hasil.integritas.teksCocok === false
-                        ? "Isi teks berubah"
-                        : "Isi teks belum terbaca"
+                    hasil.integritas.fileCocok
+                      ? "Berkas salinan murni"
+                      : "Berkas bukan salinan murni"
                   }
                 />
                 <ResultRow

@@ -2,21 +2,13 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  canonicalizeText,
   nilaiIntegritas,
-  textSimilarity,
   type HasilIntegritas,
 } from "@/lib/dokumen-integritas";
-import {
-  extractCanonicalFromPdf,
-  hashFileBuffer,
-  pdfPageVisualHash,
-  visualHashDistance,
-} from "@/lib/dokumen-pdf-text";
+import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
-import { readStoredFile } from "@/lib/storage";
 import type { SuratSignatureRow } from "@/lib/types";
 
 export type HasilCekDokumen = {
@@ -428,20 +420,14 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Bandingkan dengan dokumen resmi yang diterbitkan (PDF bertanda)
+  // Hanya bandingkan hash PDF bertanda — tanpa tebak-tebakan OCR convert vs edit
   let expectedFile = matchedSignedPdf
     ? surat.signed_pdf_checksum ?? uploadedFileHash
     : surat.file_arsip_checksum;
-  let expectedText = surat.isi_teks_hash;
-  let expectedCanonical = surat.isi_teks_canonical
-    ? canonicalizeText(surat.isi_teks_canonical)
-    : "";
-  let uploadedCanonical = rawText ? canonicalizeText(rawText) : "";
 
   if (surat.signed_pdf_base64) {
     try {
-      const official = Buffer.from(surat.signed_pdf_base64, "base64");
-      const officialFileHash = hashFileBuffer(official);
+      const officialFileHash = hashFileBuffer(Buffer.from(surat.signed_pdf_base64, "base64"));
       expectedFile = officialFileHash;
       if (uploadedFileHash === officialFileHash) {
         matchedSignedPdf = true;
@@ -451,103 +437,19 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Belum bit-identik: siapkan teks resmi + pilih sidik upload yang paling mirip
-  // (layer teks hasil convert sering lebih stabil daripada OCR ulang halaman).
-  if (!matchedSignedPdf && isPdf) {
-    if (!expectedText || !expectedCanonical) {
-      try {
-        let resmiBuf: Buffer | null = null;
-        if (surat.file_arsip_key) {
-          resmiBuf = await readStoredFile(surat.file_arsip_key);
-        } else if (surat.signed_pdf_base64) {
-          resmiBuf = Buffer.from(surat.signed_pdf_base64, "base64");
-        }
-        if (resmiBuf) {
-          const resmi = await extractCanonicalFromPdf(resmiBuf, { ocr: true });
-          if (resmi.rawLength > 20) {
-            expectedText = resmi.textHash;
-            expectedCanonical = resmi.canonical;
-            if (surat.file_arsip_key) {
-              await admin
-                .from("surat")
-                .update({
-                  isi_teks_hash: resmi.textHash,
-                  isi_teks_canonical: resmi.canonical.slice(0, 200_000),
-                })
-                .eq("id", surat.id);
-            }
-          }
-        }
-      } catch {
-        /* tetap tanpa expectedText */
-      }
-    }
-
-    try {
-      const layer = await extractCanonicalFromPdf(buffer, { ocr: false });
-      const ocrUpload = await extractCanonicalFromPdf(buffer, { ocr: "force" });
-      const candidates = [layer, ocrUpload].filter((c) => c.rawLength > 20);
-      if (candidates.length && expectedCanonical) {
-        let best = candidates[0]!;
-        let bestSim = textSimilarity(expectedCanonical, best.canonical);
-        for (let i = 1; i < candidates.length; i++) {
-          const c = candidates[i]!;
-          const s = textSimilarity(expectedCanonical, c.canonical);
-          if (s > bestSim) {
-            best = c;
-            bestSim = s;
-          }
-        }
-        uploadedTextHash = best.textHash;
-        textReadable = true;
-        rawText = best.raw || rawText;
-        uploadedCanonical = best.canonical;
-      } else if (ocrUpload.rawLength > 20) {
-        uploadedTextHash = ocrUpload.textHash;
-        textReadable = true;
-        rawText = ocrUpload.raw || rawText;
-        uploadedCanonical = ocrUpload.canonical;
-      } else if (layer.rawLength > 20) {
-        uploadedTextHash = layer.textHash;
-        textReadable = true;
-        rawText = layer.raw || rawText;
-        uploadedCanonical = layer.canonical;
-      }
-    } catch {
-      /* biarkan */
-    }
-  }
-
   const isSigned = Boolean(surat.is_signed);
   const qrAsli = Boolean(sigToken && signatureOk);
-
-  // Sidik visual vs PDF bertanda (bukan berkas pra-TTD) agar QR/paraf tidak dianggap “beda besar”
-  let visualDistance: number | null = null;
-  if (!matchedSignedPdf && isPdf && surat.signed_pdf_base64) {
-    try {
-      const uploadVisual = await pdfPageVisualHash(buffer);
-      const resmiVisual = await pdfPageVisualHash(Buffer.from(surat.signed_pdf_base64, "base64"));
-      if (uploadVisual !== null && resmiVisual !== null) {
-        visualDistance = visualHashDistance(uploadVisual, resmiVisual);
-      }
-    } catch {
-      visualDistance = null;
-    }
-  }
 
   const integritas = nilaiIntegritas({
     signed: isSigned && signatureOk,
     expectedFileHash: expectedFile,
-    expectedTextHash: expectedText,
+    expectedTextHash: surat.isi_teks_hash,
     uploadedFileHash,
     uploadedTextHash,
     textReadable,
-    expectedCanonical,
-    uploadedCanonical,
-    visualDistance,
   });
 
-  const manipulasi = qrAsli && !integritas.fileCocok && integritas.teksCocok === false;
+  const bukanSalinanAsli = Boolean(qrAsli && !integritas.fileCocok);
 
   const base = {
     found: true as const,
@@ -562,71 +464,54 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     parafOk: paraf.parafOk,
     parafOleh: paraf.parafOleh,
     qrAsli,
-    manipulasi,
+    manipulasi: bukanSalinanAsli,
   };
 
-  if (manipulasi) {
+  if (isSigned && !signatureOk) {
     return {
       ...base,
       integritas: {
         ...integritas,
         tingkat: "teks_berubah",
-        label: "Tidak sah — isi teks berbeda",
-        deskripsi:
-          "QR mengarah ke surat resmi, tetapi isi teks berbeda jauh dari dokumen asli (bukan sekadar convert). Berkas tidak valid sebagai bukti keabsahan.",
+        label: "Tanda tangan Dekan tidak valid",
+        deskripsi: "Catatan tanda tangan rusak atau dicabut.",
       },
     };
   }
 
-  if (isSigned && signatureOk && !integritas.fileCocok && integritas.teksCocok === null) {
+  if (isSigned && signatureOk && !paraf.parafOk) {
     return {
       ...base,
       integritas: {
         ...integritas,
-        tingkat: "tidak_terbaca",
-        label: "TTD sah · teks belum terbaca",
-        deskripsi:
-          "Tanda tangan Dekan valid, tetapi isi berkas belum bisa dibaca untuk dibandingkan. Unggah ulang PDF yang lebih jelas atau buka dokumen asli lewat pindai QR.",
+        tingkat: "belum_ditandatangani",
+        label: "TTD Dekan ada · paraf WD belum",
+        deskripsi: "Surat keluar belum lengkap tanpa paraf Wakil Dekan.",
       },
     };
   }
 
-  const sah =
-    isSigned &&
-    signatureOk &&
-    paraf.parafOk &&
-    (integritas.tingkat === "identik" || integritas.tingkat === "teks_sah");
+  if (integritas.tingkat === "identik" && signatureOk && paraf.parafOk) {
+    return {
+      ...base,
+      manipulasi: false,
+      integritas: {
+        ...integritas,
+        label: "Sah — berkas asli murni",
+        deskripsi:
+          "Paraf WD dan tanda tangan Dekan valid. Berkas sama persis 100% dengan yang diterbitkan fakultas.",
+      },
+    };
+  }
 
   return {
     ...base,
-    integritas:
-      isSigned && !signatureOk
-        ? {
-            ...integritas,
-            tingkat: "teks_berubah",
-            label: "Tanda tangan Dekan tidak valid",
-            deskripsi: "Catatan tanda tangan rusak atau dicabut.",
-          }
-        : isSigned && signatureOk && !paraf.parafOk
-          ? {
-              ...integritas,
-              tingkat: "belum_ditandatangani",
-              label: "TTD Dekan ada · paraf WD belum",
-              deskripsi: "Surat keluar belum lengkap tanpa paraf Wakil Dekan.",
-            }
-          : sah
-            ? {
-                ...integritas,
-                label:
-                  integritas.tingkat === "identik"
-                    ? "Sah — berkas asli murni"
-                    : "Sah — isi sama, bukan berkas murni",
-                deskripsi:
-                  "Paraf WD dan tanda tangan Dekan valid. " +
-                  (integritas.tingkat === "identik"
-                    ? "Berkas sama persis 100% dengan yang diterbitkan fakultas."
-                    : "Isi teks sama, tetapi berkas bukan salinan murni (misalnya convert/kompres/re-export). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR."),
-              }
-            : integritas,
+    integritas: {
+      ...integritas,
+      tingkat: "teks_berubah",
+      label: "Tidak sah — bukan salinan asli",
+      deskripsi:
+        "QR/pengesahan dapat mengarah ke surat resmi, tetapi berkas yang diunggah bukan salinan 100% (convert, kompres, re-export, atau edit). Unduh PDF asli dari hasil pindai QR untuk bukti.",
+    },
   };
 }

@@ -234,124 +234,16 @@ export function nilaiIntegritas(input: {
     };
   }
 
-  const visual = input.visualDistance ?? null;
-  const visualTiny = visual !== null && visual > 0 && visual <= 14;
-
-  // Ubahan visual kecil (titik dll) pada salinan yang masih “mirip halaman resmi”
-  if (visualTiny) {
-    return {
-      tingkat: "teks_berubah",
-      label: "Tidak sah — ada perubahan pada dokumen",
-      deskripsi:
-        "Terdeteksi perbedaan visual kecil dibanding dokumen asli (misalnya penambahan titik/karakter). Berkas tidak dianggap salinan sah.",
-      fileCocok: false,
-      teksCocok: false,
-      teksHash: input.uploadedTextHash,
-      fileHash: input.uploadedFileHash,
-    };
-  }
-
-  if (!input.textReadable || !input.expectedTextHash || !input.uploadedTextHash) {
-    return {
-      tingkat: "tidak_terbaca",
-      label: "Teks tidak terbaca",
-      deskripsi:
-        "Berkas tidak sama dengan asli dan teks/OCR tidak bisa dibandingkan. Unggah PDF yang sama atau pindai QR.",
-      fileCocok: false,
-      teksCocok: null,
-      teksHash: input.uploadedTextHash,
-      fileHash: input.uploadedFileHash,
-    };
-  }
-
-  if (input.expectedTextHash === input.uploadedTextHash) {
-    return {
-      tingkat: "teks_sah",
-      label: "Sah — isi sama, bukan berkas murni",
-      deskripsi:
-        "Isi teks sama dengan dokumen resmi, tetapi berkasnya bukan salinan murni 100% (misalnya hasil convert, kompres, atau re-export). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR.",
-      fileCocok: false,
-      teksCocok: true,
-      teksHash: input.uploadedTextHash,
-      fileHash: input.uploadedFileHash,
-    };
-  }
-
-  const expectedCanon = (input.expectedCanonical ?? "").trim();
-  const uploadedCanon = (input.uploadedCanonical ?? "").trim();
-  if (expectedCanon && uploadedCanon) {
-    const sim = textSimilarity(expectedCanon, uploadedCanon);
-    const chars = charSimilarity(expectedCanon, uploadedCanon);
-    const distTiny = boundedEditDistance(expectedCanon, uploadedCanon, 6);
-    const nearEdits = nearWordEditCount(expectedCanon, uploadedCanon);
-    const exclusive = exclusiveSignificantCount(expectedCanon, uploadedCanon);
-    const lenRatio =
-      Math.min(expectedCanon.length, uploadedCanon.length) /
-      Math.max(expectedCanon.length, uploadedCanon.length);
-
-    // Hampir identik + beda 1–3 karakter + sedikit token beda = titik/1 huruf
-    // (bukan noise OCR convert yang biasanya banyak pasangan kata bergeser)
-    if (
-      distTiny >= 1 &&
-      distTiny <= 3 &&
-      expectedCanon.length >= 60 &&
-      chars >= 0.985 &&
-      nearEdits <= 1 &&
-      exclusive <= 2
-    ) {
-      return {
-        tingkat: "teks_berubah",
-        label: "Tidak sah — ada perubahan teks",
-        deskripsi:
-          "Ditemukan perbedaan kecil pada isi teks dibanding dokumen asli (misalnya titik atau satu huruf). Berkas tidak dianggap salinan sah.",
-        fileCocok: false,
-        teksCocok: false,
-        teksHash: input.uploadedTextHash,
-        fileHash: input.uploadedFileHash,
-      };
-    }
-
-    // Token masih mirip → convert/kompres/re-export (OCR scan vs hasil convert selalu “berisik”)
-    if (sim >= TEXT_SIMILARITY_OK && lenRatio >= 0.72) {
-      return {
-        tingkat: "teks_sah",
-        label: "Sah — isi sama, bukan berkas murni",
-        deskripsi:
-          "Isi dokumen masih sama dengan resmi, tetapi berkas bukan salinan murni 100% (umum pada hasil convert/re-export/OCR). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR.",
-        fileCocok: false,
-        teksCocok: true,
-        teksHash: input.uploadedTextHash,
-        fileHash: input.uploadedFileHash,
-      };
-    }
-
-    // Beberapa huruf/kata diubah dengan teks masih relatif dekat
-    if (
-      nearEdits >= 1 &&
-      nearEdits <= 4 &&
-      exclusive <= 8 &&
-      lenRatio >= 0.9 &&
-      sim >= 0.7 &&
-      chars >= 0.9
-    ) {
-      return {
-        tingkat: "teks_berubah",
-        label: "Tidak sah — ada perubahan teks",
-        deskripsi:
-          "Terdeteksi ubahan pada kata/huruf dibanding dokumen resmi. Berkas tidak dianggap salinan sah.",
-        fileCocok: false,
-        teksCocok: false,
-        teksHash: input.uploadedTextHash,
-        fileHash: input.uploadedFileHash,
-      };
-    }
-  }
-
+  /**
+   * Kebijakan ketat (stabil): hanya salinan bit-identik yang sah sebagai berkas.
+   * Convert / kompres / re-export / edit — OCR tidak bisa membedakan dengan andal,
+   * jadi semuanya ditolak sebagai salinan asli. Bukti = unduh PDF dari QR.
+   */
   return {
     tingkat: "teks_berubah",
-    label: "Tidak sah — isi teks berbeda",
+    label: "Tidak sah — bukan salinan asli",
     deskripsi:
-      "Isi teks berbeda dari dokumen asli fakultas. Gunakan PDF asli dari hasil pindai QR.",
+      "Berkas yang diunggah bukan salinan 100% dari PDF resmi (termasuk hasil convert, kompres, re-export, atau edit). QR dapat mengarah ke surat yang sah — unduh dokumen asli dari hasil pindai QR untuk bukti.",
     fileCocok: false,
     teksCocok: false,
     teksHash: input.uploadedTextHash,
