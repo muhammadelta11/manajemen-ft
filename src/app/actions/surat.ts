@@ -79,6 +79,63 @@ async function loadSurat(id: string) {
   return (data as SuratRow | null) ?? null;
 }
 
+export async function cekNomorDuplikatAction(
+  nomorSurat: string,
+  jenisSurat: "masuk" | "keluar",
+  tanggalSurat?: string,
+  excludeId?: string,
+): Promise<{ duplikat: boolean; pesan: string }> {
+  const nomor = nomorSurat.trim();
+  if (!nomor) return { duplikat: false, pesan: "" };
+  const tahun = tanggalSurat ? new Date(tanggalSurat).getFullYear() : new Date().getFullYear();
+  const admin = createAdminClient();
+  let req = admin
+    .from("surat")
+    .select("id, nomor_surat")
+    .eq("jenis_surat", jenisSurat)
+    .eq("tahun_nomor", tahun)
+    .eq("nomor_surat", nomor)
+    .is("deleted_at", null)
+    .limit(1);
+  if (excludeId) req = req.neq("id", excludeId);
+  const { data } = await req.maybeSingle();
+  if (data) {
+    return {
+      duplikat: true,
+      pesan: `Nomor surat "${nomor}" sudah dipakai pada surat ${jenisSurat} tahun ${tahun}. Ganti nomor.`,
+    };
+  }
+  return { duplikat: false, pesan: "" };
+}
+
+async function assertBolehBuatBalasan(masukId: string) {
+  const masuk = await loadSurat(masukId);
+  if (!masuk || masuk.jenis_surat !== "masuk") {
+    throw new Error("Surat masuk sumber balasan tidak ditemukan.");
+  }
+  const mintaAt = (masuk as SuratRow).minta_balasan_at;
+  if (!mintaAt) {
+    throw new Error(
+      "Belum ada permintaan balasan dari Wakil Dekan. Tunggu instruksi WD, atau WD harus meminta balasan lagi.",
+    );
+  }
+  const admin = createAdminClient();
+  const { data: existing } = await admin
+    .from("surat")
+    .select("id, nomor_surat, created_at")
+    .eq("balasan_dari_id", masukId)
+    .gte("created_at", mintaAt)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existing) {
+    throw new Error(
+      `Balasan untuk instruksi WD ini sudah dibuat (${existing.nomor_surat}). Tidak bisa membuat lagi kecuali WD meminta ulang.`,
+    );
+  }
+}
+
 /* ─────────────────────────── Registrasi / Draf ─────────────────────────── */
 
 export async function createSuratAction(formData: FormData) {
@@ -105,14 +162,26 @@ export async function createSuratAction(formData: FormData) {
   }
 
   const tahunNomor = new Date(tanggalSurat).getFullYear();
-  let fileMeta: Awaited<ReturnType<typeof storeFile>> | null = null;
+  const admin = createAdminClient();
+
   const file = formData.get("file");
+  if (jenisSurat === "keluar" && (!(file instanceof File) || file.size <= 0)) {
+    throw new Error("Surat keluar wajib menyertakan berkas PDF yang sudah dibuat TU.");
+  }
+
+  const cekDup = await cekNomorDuplikatAction(nomorSurat, jenisSurat, tanggalSurat);
+  if (cekDup.duplikat) throw new Error(cekDup.pesan);
+
+  if (balasanDariId) {
+    await assertBolehBuatBalasan(balasanDariId);
+  }
+
+  let fileMeta: Awaited<ReturnType<typeof storeFile>> | null = null;
   if (file instanceof File && file.size > 0) {
     fileMeta = await storeFile("surat", file);
   }
 
   const kodeTracking = await generateKodeTracking(jenisSurat, tahunNomor);
-  const admin = createAdminClient();
 
   let status: SuratRow["status"];
   let holderId: string | null = null;
@@ -360,10 +429,19 @@ export async function tindakLanjutWdAction(formData: FormData) {
     .eq("surat_id", suratId)
     .eq("tujuan_user_id", user.id);
 
-  await admin
-    .from("surat")
-    .update({ status: "kembali_tu", current_holder_id: surat.created_by })
-    .eq("id", suratId);
+  {
+    const patch = {
+      status: "kembali_tu" as const,
+      current_holder_id: surat.created_by,
+      minta_balasan_at: new Date().toISOString(),
+    };
+    let { error } = await admin.from("surat").update(patch).eq("id", suratId);
+    if (error && /minta_balasan_at|schema cache/i.test(error.message)) {
+      const { minta_balasan_at: _drop, ...dasar } = patch;
+      ({ error } = await admin.from("surat").update(dasar).eq("id", suratId));
+    }
+    if (error) throw new Error(error.message);
+  }
 
   await logTracking({
     suratId,
@@ -438,6 +516,9 @@ export async function ajukanVerifikasiAction(formData: FormData) {
   const surat = await loadSurat(suratId);
   if (!surat || surat.jenis_surat !== "keluar" || !["draf", "revisi"].includes(surat.status)) {
     throw new Error("Surat keluar tidak dalam status draf/revisi.");
+  }
+  if (!surat.file_arsip_key) {
+    throw new Error("Belum ada berkas PDF. Unggah surat keluar dulu sebelum diajukan ke WD.");
   }
 
   const admin = createAdminClient();
@@ -908,6 +989,9 @@ export async function terimaSuratAplikasiAction(formData: FormData) {
   if (!surat || surat.status !== "valid_tu" || !surat.kategori_surat_id) {
     throw new Error("Sahkan sortir dulu hingga status menjadi Sortir disahkan Tata Usaha.");
   }
+  if (!surat.file_arsip_key) {
+    throw new Error("Belum ada berkas terlampir. Unggah/scan berkas dulu sebelum mengirim ke tujuan.");
+  }
 
   const arah = surat.arah_arsip || "tu";
   const admin = createAdminClient();
@@ -974,6 +1058,92 @@ export async function terimaSuratAplikasiAction(formData: FormData) {
     keterangan: "Surat ini tidak diteruskan ke Dekan.",
     actorId: user.id,
     actorNama: user.name,
+  });
+  refreshAll(suratId);
+}
+
+/** WD meminta TU membuat surat keluar balasan lagi (setelah siklus sebelumnya). */
+export async function mintaBalasanLagiAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isWakilDekan(user) && user.role !== "super_admin") {
+    throw new Error("Hanya Wakil Dekan yang dapat meminta balasan ulang.");
+  }
+  const suratId = str(formData.get("suratId"));
+  const catatan = str(formData.get("catatan")) || "Mohon buatkan surat keluar balasan.";
+  const surat = await loadSurat(suratId);
+  if (!surat || surat.jenis_surat !== "masuk") throw new Error("Surat masuk tidak ditemukan.");
+  if (!["kembali_tu", "selesai", "arsip"].includes(surat.status)) {
+    throw new Error("Permintaan balasan ulang hanya untuk surat yang sudah kembali ke TU / selesai.");
+  }
+
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+  let { error } = await admin
+    .from("surat")
+    .update({ minta_balasan_at: now, status: "kembali_tu", current_holder_id: surat.created_by })
+    .eq("id", suratId);
+  if (error && /minta_balasan_at|schema cache/i.test(error.message)) {
+    ({ error } = await admin
+      .from("surat")
+      .update({ status: "kembali_tu", current_holder_id: surat.created_by })
+      .eq("id", suratId));
+  }
+  if (error) throw new Error(error.message);
+
+  await logTracking({
+    suratId,
+    status: "kembali_tu",
+    judul: "WD meminta surat keluar balasan lagi",
+    keterangan: catatan,
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: false,
+  });
+
+  const targets = uniqueIds(
+    [surat.created_by],
+    await userIdsByRoles(["super_admin", "admin_arsip"], user.id),
+  ).filter((id) => id !== user.id);
+  await notifyUsers(targets, {
+    tipe: "tindak_lanjut_selesai",
+    judul: "WD meminta balasan surat keluar",
+    pesan: `${surat.nomor_surat}: ${catatan.slice(0, 160)}`,
+    linkPath: `/surat/${suratId}`,
+  });
+  refreshAll(suratId);
+}
+
+/** TU melampirkan/mengganti berkas pada surat yang sudah dicatat. */
+export async function unggahBerkasSuratAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isTU(user)) throw new Error("Hanya Tata Usaha yang dapat mengunggah berkas.");
+  const suratId = str(formData.get("suratId"));
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size <= 0) throw new Error("Pilih berkas PDF/JPG/PNG.");
+  const surat = await loadSurat(suratId);
+  if (!surat) throw new Error("Surat tidak ditemukan.");
+  if (surat.is_signed) throw new Error("Surat sudah ditandatangani; berkas tidak bisa diganti.");
+
+  const fileMeta = await storeFile("surat", file);
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("surat")
+    .update({
+      file_arsip_key: fileMeta.key,
+      file_arsip_mime: fileMeta.mime,
+      file_arsip_size: fileMeta.size,
+      file_arsip_checksum: fileMeta.checksum,
+    })
+    .eq("id", suratId);
+  if (error) throw new Error(error.message);
+
+  await logTracking({
+    suratId,
+    status: surat.status as SuratStatus,
+    judul: "Berkas surat dilampirkan Tata Usaha",
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: false,
   });
   refreshAll(suratId);
 }

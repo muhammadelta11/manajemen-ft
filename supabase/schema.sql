@@ -124,6 +124,7 @@ create table public.surat (
   isi_teks_hash text,
   isi_teks_canonical text,
   qr_layout jsonb,
+  minta_balasan_at timestamptz,
   status public.surat_status not null default 'menunggu_dekan',
   created_by uuid not null references public.users(id),
   created_at timestamptz not null default now(),

@@ -11,6 +11,8 @@ import {
   terbitkanAction,
   terimaSuratAplikasiAction,
   sahkanSortirAction,
+  unggahBerkasSuratAction,
+  mintaBalasanLagiAction,
 } from "@/app/actions/surat";
 import { requireUser } from "@/lib/session";
 import { isDekan, isTU, isWakilDekan } from "@/lib/rbac";
@@ -81,7 +83,7 @@ export default async function SuratDetailPage({
       .order("created_at", { ascending: false }),
     admin
       .from("surat")
-      .select("id, nomor_surat, perihal, status")
+      .select("id, nomor_surat, perihal, status, created_at")
       .eq("balasan_dari_id", id)
       .is("deleted_at", null)
       .order("created_at", { ascending: false }),
@@ -140,6 +142,12 @@ export default async function SuratDetailPage({
   const instruksiDekan = disposisiTerakhir?.catatan_disposisi?.trim() || null;
   const instruksiWd = disposisiTerakhir?.catatan_tindak_lanjut?.trim() || null;
   const balasanList = balasanRows ?? [];
+  const mintaBalasanAt = (surat as { minta_balasan_at?: string | null }).minta_balasan_at ?? null;
+  const sudahAdaBalasanUntukInstruksi = Boolean(
+    mintaBalasanAt &&
+      balasanList.some((b) => new Date(b.created_at as string).getTime() >= new Date(mintaBalasanAt).getTime()),
+  );
+  const bolehBuatBalasan = Boolean(mintaBalasanAt) && !sudahAdaBalasanUntukInstruksi && Boolean(instruksiWd);
 
   return (
     <div className="space-y-6">
@@ -248,8 +256,21 @@ export default async function SuratDetailPage({
           </div>
         </section>
       ) : (
-        <section className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-5 text-sm text-stone-600">
-          Belum ada berkas terlampir pada surat ini.
+        <section className="rounded-xl border border-dashed border-amber-300 bg-amber-50/80 p-5">
+          <h2 className="text-lg font-semibold text-amber-950">Belum ada berkas terlampir</h2>
+          <p className="mt-1 text-sm text-amber-900">
+            Surat tidak bisa diteruskan/diajukan tanpa berkas. Unggah PDF dulu.
+          </p>
+          {isTU(user) && !surat.is_signed ? (
+            <form action={unggahBerkasSuratAction} className="mt-4 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="suratId" value={surat.id} />
+              <div className="min-w-[220px] flex-1 space-y-1.5">
+                <Label htmlFor="fileLampiran">Berkas PDF/JPG/PNG</Label>
+                <Input id="fileLampiran" name="file" type="file" required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/*" />
+              </div>
+              <SubmitButton pendingLabel="Mengunggah…">Lampirkan berkas</SubmitButton>
+            </form>
+          ) : null}
         </section>
       )}
 
@@ -393,8 +414,11 @@ export default async function SuratDetailPage({
         sortirSah={status === "valid_tu"}
         instruksiWd={instruksiWd}
         sudahAdaBalasan={balasanList.length > 0}
+        bolehBuatBalasan={bolehBuatBalasan}
+        balasanTerakhirId={balasanList[0]?.id ?? null}
         hasParafMark={hasParafMark}
         qrLayoutAwal={qrLayoutAwal}
+        punyaBerkas={Boolean(surat.file_arsip_key)}
       />
 
       {/* Tanda tangan / paraf */}
@@ -480,8 +504,11 @@ function ActionPanel({
   sortirSah,
   instruksiWd,
   sudahAdaBalasan,
+  bolehBuatBalasan,
+  balasanTerakhirId,
   hasParafMark,
   qrLayoutAwal,
+  punyaBerkas,
 }: {
   status: SuratStatus;
   isMasuk: boolean;
@@ -496,8 +523,11 @@ function ActionPanel({
   sortirSah: boolean;
   instruksiWd: string | null;
   sudahAdaBalasan: boolean;
+  bolehBuatBalasan: boolean;
+  balasanTerakhirId: string | null;
   hasParafMark: boolean;
   qrLayoutAwal: ReturnType<typeof parseQrLayout>;
+  punyaBerkas: boolean;
 }) {
   const dekan = isDekan(user);
   const wd = isWakilDekan(user);
@@ -533,13 +563,15 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">2. Kirim ke tujuan</h2>
         <p className="mt-1 text-sm text-stone-600">
-          {sortirSah
-            ? kePimpinan
-              ? `Status sekarang: Sortir disahkan. Kirim ke ${tujuan} agar status berubah menjadi Diteruskan ke ${tujuan}.`
-              : `Status sekarang: Sortir disahkan. Simpan untuk ${tujuan} (tidak diteruskan ke Dekan).`
-            : "Langkah 1 dulu: baca berkas, lalu Sahkan sortir. Setelah status jadi Sortir disahkan, baru bisa dikirim."}
+          {!punyaBerkas
+            ? "Lampirkan berkas dulu. Tanpa berkas surat tidak bisa dikirim."
+            : sortirSah
+              ? kePimpinan
+                ? `Status sekarang: Sortir disahkan. Kirim ke ${tujuan} agar status berubah menjadi Diteruskan ke ${tujuan}.`
+                : `Status sekarang: Sortir disahkan. Simpan untuk ${tujuan} (tidak diteruskan ke Dekan).`
+              : "Langkah 1 dulu: baca berkas, lalu Sahkan sortir. Setelah status jadi Sortir disahkan, baru bisa dikirim."}
         </p>
-        {sortirSah ? (
+        {sortirSah && punyaBerkas ? (
           <form action={terimaSuratAplikasiAction} className="mt-3">
             {hidden}
             <SubmitButton pendingLabel="Mengirim…">
@@ -602,8 +634,7 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Tindak lanjut TU</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Baca instruksi WD di atas. Jika perlu balasan resmi, buat <b>surat keluar</b> dulu
-          (alur: TU → WD paraf → Dekan TTD → TU kirim). Jika cukup arsip, finalisasi saja.
+          Ikuti instruksi WD. Surat keluar balasan hanya bisa dibuat sekali per permintaan WD.
         </p>
         {instruksiWd ? (
           <blockquote className="mt-3 rounded-lg border border-teal-200 bg-white p-3 text-sm text-stone-800">
@@ -616,12 +647,25 @@ function ActionPanel({
           <p className="mt-3 text-sm text-amber-800">Belum ada teks instruksi WD — cek riwayat internal.</p>
         )}
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link
-            href={`/surat/baru?balasanDari=${suratId}`}
-            className="inline-flex h-10 items-center rounded-lg bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
-          >
-            {sudahAdaBalasan ? "Buat surat keluar balasan lagi" : "Buat surat keluar balasan"}
-          </Link>
+          {bolehBuatBalasan ? (
+            <Link
+              href={`/surat/baru?balasanDari=${suratId}`}
+              className="inline-flex h-10 items-center rounded-lg bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+            >
+              Buat surat keluar balasan
+            </Link>
+          ) : sudahAdaBalasan && balasanTerakhirId ? (
+            <Link
+              href={`/surat/${balasanTerakhirId}`}
+              className="inline-flex h-10 items-center rounded-lg border border-teal-700 px-4 text-sm font-semibold text-teal-900"
+            >
+              Buka surat keluar balasan
+            </Link>
+          ) : (
+            <p className="rounded-lg border border-dashed border-stone-300 px-3 py-2 text-sm text-stone-500">
+              Menunggu permintaan balasan dari WD (atau arsip saja).
+            </p>
+          )}
           <form action={finalisasiSuratMasukAction}>
             {hidden}
             <SubmitButton pendingLabel="Memproses…">
@@ -629,6 +673,30 @@ function ActionPanel({
             </SubmitButton>
           </form>
         </div>
+      </section>
+    );
+  }
+
+  if (isMasuk && (status === "kembali_tu" || status === "selesai" || status === "arsip") && (wd || user.role === "super_admin")) {
+    return (
+      <section className={panel}>
+        <h2 className="text-xl font-bold">Minta balasan ulang</h2>
+        <p className="mt-1 text-sm text-stone-600">
+          Jika TU perlu membuat surat keluar balasan lagi, kirim permintaan baru.
+        </p>
+        <form action={mintaBalasanLagiAction} className="mt-4 space-y-3">
+          {hidden}
+          <div className="space-y-1.5">
+            <Label htmlFor="catatanBalasan">Instruksi untuk TU</Label>
+            <Textarea
+              id="catatanBalasan"
+              name="catatan"
+              required
+              defaultValue="Mohon buatkan surat keluar balasan."
+            />
+          </div>
+          <SubmitButton pendingLabel="Mengirim…">Minta TU buat balasan lagi</SubmitButton>
+        </form>
       </section>
     );
   }
@@ -643,10 +711,17 @@ function ActionPanel({
             Catatan revisi: {catatanRevisi}
           </p>
         ) : null}
+        {!punyaBerkas ? (
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            Belum ada PDF. Lampirkan berkas di atas dulu — tanpa berkas tidak bisa diajukan.
+          </p>
+        ) : null}
         <form action={ajukanVerifikasiAction} className="mt-4 space-y-3">
           {hidden}
           {wdSelect}
-          <SubmitButton pendingLabel="Mengirim…">Ajukan untuk paraf</SubmitButton>
+          <SubmitButton pendingLabel="Mengirim…" disabled={!punyaBerkas}>
+            Ajukan untuk paraf
+          </SubmitButton>
         </form>
       </section>
     );

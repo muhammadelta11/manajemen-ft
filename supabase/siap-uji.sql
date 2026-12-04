@@ -53,7 +53,20 @@ alter table public.surat add column if not exists balasan_dari_id uuid reference
 alter table public.surat add column if not exists isi_teks_hash text;
 alter table public.surat add column if not exists isi_teks_canonical text;
 alter table public.surat add column if not exists qr_layout jsonb;
+alter table public.surat add column if not exists minta_balasan_at timestamptz;
 alter table public.users add column if not exists ttd_qr_layout jsonb;
+
+-- Backfill: jika sudah ada balasan, tandai permintaan sudah terpakai; jika belum, izinkan 1x
+update public.surat s
+set minta_balasan_at = coalesce(
+  s.minta_balasan_at,
+  (select max(b.created_at) from public.surat b where b.balasan_dari_id = s.id and b.deleted_at is null),
+  s.updated_at,
+  s.created_at
+)
+where s.jenis_surat = 'masuk'
+  and s.status in ('kembali_tu', 'selesai')
+  and s.minta_balasan_at is null;
 
 grant usage on schema public to anon, authenticated, service_role;
 grant all privileges on all tables in schema public to service_role;

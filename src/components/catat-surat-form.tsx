@@ -26,7 +26,7 @@ export function CatatSuratForm({
   templat: TemplatPilihan[];
 }) {
   const router = useRouter();
-  const [jenis, setJenis] = useState<"masuk" | "keluar">("keluar");
+  const [jenis, setJenis] = useState<"masuk" | "keluar">("masuk");
   const [kategoriId, setKategoriId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [arah, setArah] = useState("tu");

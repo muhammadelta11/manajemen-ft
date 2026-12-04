@@ -52,6 +52,7 @@ export type SuratRow = {
   isi_teks_hash: string | null;
   isi_teks_canonical: string | null;
   qr_layout: unknown | null;
+  minta_balasan_at: string | null;
   status: string;
   created_by: string;
   created_at: string;
