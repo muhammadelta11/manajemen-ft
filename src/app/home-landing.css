@@ -137,7 +137,7 @@
   margin: 0.85rem 0 0;
   font-size: clamp(2.8rem, 8vw, 5.4rem);
   line-height: 0.92;
-  max-width: 11ch;
+  max-width: 12ch;
 }
 
 .home-hero h1 em {

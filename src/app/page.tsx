@@ -31,7 +31,7 @@ export default async function HomePage() {
         <header className="home-nav">
           <Link href="/" className="home-brand">
             <Image src="/images/logo-unwahas.svg" alt="" width={40} height={40} priority />
-            <span>Manajemen FT</span>
+            <span>Persuratan Digital</span>
           </Link>
           <nav className="home-nav-links" aria-label="Navigasi publik">
             <Link href="/kirim">Kirim</Link>
@@ -47,7 +47,7 @@ export default async function HomePage() {
           <div className="animate-fade-up">
             <p className="home-kicker">Fakultas Teknik · Unwahas</p>
             <h1>
-              Manajemen <em>FT</em>
+              Persuratan <em>Digital</em>
             </h1>
             <p className="home-lead">
               Fakultas Teknik kini melayani surat-menyurat secara digital—paperless, efisien, dan
@@ -146,7 +146,7 @@ export default async function HomePage() {
         </section>
 
         <footer className="home-footer">
-          Fakultas Teknik · Universitas Wahid Hasyim · Persuratan digital · Manajemen FT
+          Fakultas Teknik · Universitas Wahid Hasyim · Persuratan Digital
         </footer>
       </div>
     </main>
