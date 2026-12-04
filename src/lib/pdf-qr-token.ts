@@ -1,3 +1,5 @@
+import "server-only";
+
 import { definePDFJSModule, extractImages, getDocumentProxy } from "unpdf";
 import jsQR from "jsqr";
 import sharp from "sharp";
@@ -20,20 +22,35 @@ function tokenFromQrPayload(raw: string): string | null {
 }
 
 async function decodeQrFromPng(png: Buffer): Promise<string | null> {
-  const variants: Buffer[] = [png];
+  const variants: Buffer[] = [];
   try {
     const meta = await sharp(png).metadata();
     const w = meta.width ?? 0;
-    if (w > 0 && w < 220) {
+    const h = meta.height ?? 0;
+    if (w < 40 || h < 40) return null;
+
+    // Gambar penuh halaman scan: perkecil dulu agar jsQR cepat
+    if (w * h > 900_000) {
+      variants.push(
+        await sharp(png)
+          .resize({ width: 1000, withoutEnlargement: true })
+          .ensureAlpha()
+          .png()
+          .toBuffer(),
+      );
+    } else if (w < 220) {
       variants.push(
         await sharp(png)
           .resize({ width: 320, height: 320, fit: "fill" })
           .png()
           .toBuffer(),
       );
+      variants.push(png);
+    } else {
+      variants.push(png);
     }
   } catch {
-    /* pakai asli saja */
+    variants.push(png);
   }
 
   for (const variant of variants) {
@@ -42,6 +59,8 @@ async function decodeQrFromPng(png: Buffer): Promise<string | null> {
         .ensureAlpha()
         .raw()
         .toBuffer({ resolveWithObject: true });
+      // Batasi resolusi ekstrem agar tidak membeku
+      if (info.width * info.height > 2_500_000) continue;
       const code = jsQR(new Uint8ClampedArray(data), info.width, info.height, {
         inversionAttempts: "attemptBoth",
       });
@@ -57,7 +76,6 @@ async function decodeQrFromPng(png: Buffer): Promise<string | null> {
 
 /**
  * Baca token verifikasi dari gambar QR yang tertanam di PDF bertanda.
- * Dipakai /cek upload agar sama andalnya dengan pindai barcode kamera.
  */
 export async function extractVerifyTokenFromPdf(buffer: Buffer): Promise<string | null> {
   const bytes = new Uint8Array(buffer);
@@ -69,7 +87,6 @@ export async function extractVerifyTokenFromPdf(buffer: Buffer): Promise<string 
     return null;
   }
 
-  // QR biasanya di halaman terakhir; coba beberapa halaman
   const order = [...new Set([pageCount, Math.max(1, pageCount - 1), 1])];
 
   for (const pageNumber of order) {
@@ -80,20 +97,19 @@ export async function extractVerifyTokenFromPdf(buffer: Buffer): Promise<string 
       continue;
     }
 
-    // QR stamp relatif kecil — prioritaskan gambar sedang (bukan full-page scan)
+    // Prioritas: QR stamp kecil/persegi; full-page scan diurut belakangan
     const ranked = [...embedded].sort((a, b) => {
-      const areaA = a.width * a.height;
-      const areaB = b.width * b.height;
-      const score = (w: number, h: number, area: number) => {
+      const score = (w: number, h: number) => {
+        const area = w * h;
         const ratio = w / Math.max(1, h);
         const square = Math.abs(1 - ratio);
-        // favor near-square mid-size images (QR)
-        return square * 1e9 + Math.abs(area - 80_000);
+        if (area > 400_000) return 1e12 + area;
+        return square * 1e6 + Math.abs(area - 80_000);
       };
-      return score(a.width, a.height, areaA) - score(b.width, b.height, areaB);
+      return score(a.width, a.height) - score(b.width, b.height);
     });
 
-    for (const img of ranked) {
+    for (const img of ranked.slice(0, 6)) {
       if (img.width < 40 || img.height < 40) continue;
       const token = await decodeQrFromPng(Buffer.from(img.data));
       if (token) return token;

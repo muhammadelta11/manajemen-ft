@@ -23,12 +23,8 @@ import {
   type SignPayload,
   type StampMark,
 } from "@/lib/sign";
-import {
-  DEFAULT_PARAF_LAYOUT,
-  extractCanonicalFromPdf,
-  hashFileBuffer,
-  parseQrLayout,
-} from "@/lib/dokumen-integritas";
+import { DEFAULT_PARAF_LAYOUT, parseQrLayout } from "@/lib/dokumen-integritas";
+import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
 import type { SuratRow, SuratSignatureRow } from "@/lib/types";
 import type { SuratStatus } from "@/lib/surat-flow";
 
@@ -751,9 +747,13 @@ export async function sahkanDekanAction(formData: FormData) {
   if (surat.file_arsip_key && (surat.file_arsip_mime ?? "").includes("pdf")) {
     const asli = await readStoredFile(surat.file_arsip_key);
     fileChecksum = hashFileBuffer(asli);
-    const teks = await extractCanonicalFromPdf(asli);
-    isiTeksHash = teks.textHash;
-    isiTeksCanonical = teks.canonical.slice(0, 200_000);
+    // Jangan OCR di jalur TTD — PDF gambar membuat pengesahan lambat/timeout.
+    // Sidik file (checksum) tetap dihitung; OCR opsional saat /cek jika diperlukan.
+    const teks = await extractCanonicalFromPdf(asli, { ocr: false });
+    if (teks.rawLength > 20) {
+      isiTeksHash = teks.textHash;
+      isiTeksCanonical = teks.canonical.slice(0, 200_000);
+    }
 
     const marks: StampMark[] = [];
     for (const s of (sigs as SuratSignatureRow[] | null) ?? []) {

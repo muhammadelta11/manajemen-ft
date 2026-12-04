@@ -1,12 +1,8 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  extractCanonicalFromPdf,
-  hashFileBuffer,
-  nilaiIntegritas,
-  type HasilIntegritas,
-} from "@/lib/dokumen-integritas";
+import { nilaiIntegritas, type HasilIntegritas } from "@/lib/dokumen-integritas";
+import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
@@ -184,18 +180,23 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   let uploadedTextHash: string | null = null;
   let textReadable = false;
   let rawText = "";
-  if ((file.type || "").includes("pdf") || file.name.toLowerCase().endsWith(".pdf")) {
+  const isPdf = (file.type || "").includes("pdf") || file.name.toLowerCase().endsWith(".pdf");
+
+  // Layer teks cepat dulu (tanpa OCR) — cukup untuk PDF teks murni & pencarian token di teks
+  if (isPdf) {
     try {
-      const teks = await extractCanonicalFromPdf(buffer);
-      uploadedTextHash = teks.textHash;
-      textReadable = teks.rawLength > 20;
-      rawText = teks.raw;
+      const cepat = await extractCanonicalFromPdf(buffer, { ocr: false });
+      if (cepat.rawLength > 20) {
+        uploadedTextHash = cepat.textHash;
+        textReadable = true;
+        rawText = cepat.raw;
+      }
     } catch {
-      textReadable = false;
+      /* lanjut */
     }
   }
 
-  // Token dari URL teks / byte PDF, lalu decode gambar QR tertanam (sama andal seperti scan kamera)
+  // Token dari URL teks / byte PDF, lalu decode gambar QR
   if (!token) {
     token = tokenFromPdfContent(rawText, buffer) ?? "";
   }
@@ -414,7 +415,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Bandingkan dengan dokumen resmi yang diterbitkan (PDF bertanda), bukan hanya berkas pra-TTD
+  // Bandingkan dengan dokumen resmi yang diterbitkan (PDF bertanda)
   let expectedFile = matchedSignedPdf
     ? surat.signed_pdf_checksum ?? uploadedFileHash
     : surat.file_arsip_checksum;
@@ -427,13 +428,23 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       expectedFile = officialFileHash;
       if (uploadedFileHash === officialFileHash) {
         matchedSignedPdf = true;
-      } else if (!expectedText && textReadable) {
-        // Hanya jika sidik teks belum dicatat saat TTD — hindari OCR ulang PDF bertanda (QR/paraf mengotori teks)
-        const officialTeks = await extractCanonicalFromPdf(official);
-        expectedText = officialTeks.textHash;
       }
     } catch {
       /* pakai hash yang sudah ada */
+    }
+  }
+
+  // OCR hanya jika berkas belum bit-identik dan perlu bandingkan isi (PDF gambar)
+  if (!matchedSignedPdf && isPdf && (!textReadable || !uploadedTextHash)) {
+    try {
+      const ocrTeks = await extractCanonicalFromPdf(buffer, { ocr: true });
+      if (ocrTeks.rawLength > 20) {
+        uploadedTextHash = ocrTeks.textHash;
+        textReadable = true;
+        rawText = ocrTeks.raw || rawText;
+      }
+    } catch {
+      /* biarkan tidak_terbaca */
     }
   }
 

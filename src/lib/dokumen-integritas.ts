@@ -1,9 +1,3 @@
-import { createHash } from "crypto";
-import { definePDFJSModule, extractImages, extractText, getDocumentProxy } from "unpdf";
-import { createWorker } from "tesseract.js";
-
-definePDFJSModule(() => import("unpdf/pdfjs"));
-
 export type TingkatKeaslian =
   | "identik"
   | "teks_sah"
@@ -56,89 +50,6 @@ export function canonicalizeText(raw: string): string {
     .replace(/[^\p{L}\p{N}\s./:-]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-export function hashText(canonical: string): string {
-  return createHash("sha256").update(canonical, "utf8").digest("hex");
-}
-
-export function hashFileBuffer(buffer: Buffer): string {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-
-/**
- * Ambil teks PDF: layer teks jika ada, atau OCR jika surat berbentuk gambar.
- * Dipakai sidik keaslian untuk kedua jenis surat keluar.
- */
-export async function extractCanonicalFromPdf(buffer: Buffer): Promise<{
-  canonical: string;
-  textHash: string;
-  rawLength: number;
-  /** Teks asli (sebelum canonicalize) — untuk parse nomor/perihal. */
-  raw: string;
-  /** true jika teks didapat lewat OCR gambar */
-  viaOcr: boolean;
-}> {
-  const bytes = new Uint8Array(buffer);
-  let joined = "";
-  let viaOcr = false;
-
-  try {
-    const { text } = await extractText(new Uint8Array(bytes), { mergePages: true });
-    joined = Array.isArray(text) ? text.join("\n") : String(text ?? "");
-  } catch {
-    joined = "";
-  }
-
-  // PDF kampus sering 1 halaman scan/gambar penuh — fallback OCR
-  if (joined.trim().length < 40) {
-    const ocr = await ocrPdfPageImages(bytes);
-    if (ocr.trim().length > joined.trim().length) {
-      joined = ocr;
-      viaOcr = true;
-    }
-  }
-
-  const canonical = canonicalizeText(joined);
-  return {
-    canonical,
-    textHash: hashText(canonical || "__empty__"),
-    rawLength: joined.length,
-    raw: joined,
-    viaOcr,
-  };
-}
-
-/** OCR gambar tertanam di halaman PDF (surat scan / export gambar). */
-async function ocrPdfPageImages(bytes: Uint8Array): Promise<string> {
-  const images: Buffer[] = [];
-  try {
-    const proxy = await getDocumentProxy(new Uint8Array(bytes));
-    const pages = Math.min(proxy.numPages || 1, 2);
-    for (let page = 1; page <= pages; page++) {
-      const embedded = await extractImages(new Uint8Array(bytes), page, { format: "png" });
-      const best = [...embedded].sort((a, b) => b.width * b.height - a.width * a.height)[0];
-      if (best && best.width >= 400 && best.height >= 400) {
-        images.push(Buffer.from(best.data));
-      }
-    }
-  } catch (err) {
-    console.warn("[extractCanonicalFromPdf] extractImages", err);
-  }
-
-  if (!images.length) return "";
-
-  const chunks: string[] = [];
-  const worker = await createWorker("ind+eng");
-  try {
-    for (const img of images) {
-      const { data } = await worker.recognize(img);
-      if (data.text?.trim()) chunks.push(data.text.trim());
-    }
-  } finally {
-    await worker.terminate();
-  }
-  return chunks.join("\n\n");
 }
 
 export function parseQrLayout(raw: unknown): QrLayout {
