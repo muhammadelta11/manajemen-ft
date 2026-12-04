@@ -427,7 +427,8 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       expectedFile = officialFileHash;
       if (uploadedFileHash === officialFileHash) {
         matchedSignedPdf = true;
-      } else if (textReadable) {
+      } else if (!expectedText && textReadable) {
+        // Hanya jika sidik teks belum dicatat saat TTD — hindari OCR ulang PDF bertanda (QR/paraf mengotori teks)
         const officialTeks = await extractCanonicalFromPdf(official);
         expectedText = officialTeks.textHash;
       }
@@ -472,9 +473,9 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       integritas: {
         ...integritas,
         tingkat: "teks_berubah",
-        label: "Tidak sah — isi diubah",
+        label: "Tidak sah — sidik teks berbeda",
         deskripsi:
-          "QR mengarah ke surat resmi, tetapi isi teks berkas ini berbeda dari dokumen asli. Berkas tidak valid sebagai bukti keabsahan.",
+          "QR mengarah ke surat resmi, tetapi sidik teks berkas ini tidak cocok dengan dokumen asli. Bisa karena isi diubah, atau hasil convert/re-export. Unduh PDF asli dari hasil pindai QR sebagai bukti.",
       },
     };
   }
@@ -518,19 +519,16 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
           : sah
             ? {
                 ...integritas,
-                label: "Surat keluar SAH",
+                label:
+                  integritas.tingkat === "identik"
+                    ? "Sah — berkas asli murni"
+                    : "Sah — isi sama, bukan berkas murni",
                 deskripsi:
                   "Paraf WD dan tanda tangan Dekan valid. " +
                   (integritas.tingkat === "identik"
-                    ? "Berkas sama persis dengan yang diterbitkan fakultas."
-                    : "Isi teks sama dengan dokumen resmi (berkas mungkin dikompres)."),
+                    ? "Berkas sama persis 100% dengan yang diterbitkan fakultas."
+                    : "Isi teks sama, tetapi berkas bukan salinan murni (misalnya convert/kompres/re-export). Untuk bukti paling kuat, unduh PDF asli dari hasil pindai QR."),
               }
-            : integritas.tingkat === "teks_berubah"
-              ? {
-                  ...integritas,
-                  label: "Tidak sah — isi berbeda",
-                  deskripsi: "Isi berkas tidak cocok dengan dokumen resmi fakultas.",
-                }
-              : integritas,
+            : integritas,
   };
 }

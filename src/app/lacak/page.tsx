@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { statusPublicLabel } from "@/lib/surat-flow";
 import type { SuratTrackingRow } from "@/lib/types";
+import { PublicHomeLink } from "@/components/public-home-link";
 
 export const instant = false;
 
@@ -128,11 +128,13 @@ export default async function LacakPage({
           </div>
         ) : null}
 
-        <div className="mt-6 text-center">
-          <Link href="/login" className="text-xs text-white/70 underline">
-            Masuk ke sistem
-          </Link>
-        </div>
+        <PublicHomeLink
+          links={[
+            { href: "/kirim", label: "Kirim surat" },
+            { href: "/cek", label: "Cek keaslian" },
+            { href: "/login", label: "Masuk staf" },
+          ]}
+        />
       </div>
     </main>
   );

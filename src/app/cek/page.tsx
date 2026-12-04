@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CekUploadForm } from "@/components/cek-upload-form";
 import { CekQrScan } from "@/components/cek-qr-scan";
+import { PublicHomeLink } from "@/components/public-home-link";
 
 export const instant = false;
 
@@ -20,7 +21,7 @@ export default async function CekKeaslianPage({
           <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#c9a227]">
             Fakultas Teknik · Universitas Wahid Hasyim
           </p>
-          <h1 className="font-display mt-2 text-3xl">Cek surat keluar</h1>
+          <h1 className="font-display mt-2 text-3xl">Cek keaslian surat</h1>
           <p className="mt-1 text-sm text-white/70">
             {mode === "scan"
               ? "Pindai QR untuk membuka dan mengunduh dokumen asli."
@@ -49,15 +50,12 @@ export default async function CekKeaslianPage({
 
         {mode === "scan" ? <CekQrScan /> : <CekUploadForm hiddenToken={tokenHint} />}
 
-        <p className="mt-6 text-center text-xs text-white/70">
-          <Link href="/lacak" className="underline">
-            Lacak proses surat
-          </Link>
-          {" · "}
-          <Link href="/kirim" className="underline">
-            Kirim surat
-          </Link>
-        </p>
+        <PublicHomeLink
+          links={[
+            { href: "/lacak", label: "Lacak" },
+            { href: "/kirim", label: "Kirim surat" },
+          ]}
+        />
       </div>
     </main>
   );

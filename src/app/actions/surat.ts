@@ -15,6 +15,7 @@ import { getDekan, getUserBrief, getWakilDekan, jabatanLabel } from "@/lib/persu
 import { readSigningSession } from "@/lib/sign-session";
 import { writeAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
+import { fileNameFromPerihal } from "@/lib/utils";
 import {
   computeSignatureHash,
   newSignatureToken,
@@ -745,7 +746,7 @@ export async function sahkanDekanAction(formData: FormData) {
   let isiTeksCanonical: string | null = null;
   let fileChecksum = surat.file_arsip_checksum;
   let signedPdf: Buffer | null = null;
-  let signedName = `surat-bertanda-${surat.nomor_surat.replace(/[^a-zA-Z0-9]/g, "_")}.pdf`;
+  let signedName = fileNameFromPerihal(surat.perihal);
 
   if (surat.file_arsip_key && (surat.file_arsip_mime ?? "").includes("pdf")) {
     const asli = await readStoredFile(surat.file_arsip_key);

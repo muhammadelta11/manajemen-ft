@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import type { SuratSignatureRow } from "@/lib/types";
+import { PublicHomeLink } from "@/components/public-home-link";
 
 export const instant = false;
 
@@ -173,13 +174,14 @@ export default async function VerifikasiPage({
             </>
           )}
 
-          <div className="mt-5 flex justify-center gap-4 border-t pt-4 text-xs text-stone-500">
-            <Link href="/cek" className="underline">
-              Cek keaslian
-            </Link>
-            <Link href="/lacak" className="underline">
-              Lacak surat
-            </Link>
+          <div className="border-t border-stone-100 pt-2">
+            <PublicHomeLink
+              tone="on-light"
+              links={[
+                { href: "/cek", label: "Cek keaslian" },
+                { href: "/lacak", label: "Lacak" },
+              ]}
+            />
           </div>
         </div>
       </div>

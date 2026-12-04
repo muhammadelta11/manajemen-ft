@@ -232,22 +232,6 @@ export async function stampMarksOnPdf(
         opacity: 0.95,
       });
       page.drawImage(qrPng, { x, y, width: size, height: size });
-      // Teks URL di bawah QR agar /cek bisa mengekstrak token dari isi PDF
-      try {
-        const font = await pdf.embedFont(StandardFonts.Helvetica);
-        const label = mark.verifyUrl.slice(0, 96);
-        const fontSize = Math.max(4, Math.min(7, size * 0.08));
-        page.drawText(label, {
-          x,
-          y: Math.max(4, y - fontSize - 2),
-          size: fontSize,
-          font,
-          color: rgb(0.25, 0.25, 0.28),
-          maxWidth: size + 8,
-        });
-      } catch {
-        /* font gagal — QR tetap ada */
-      }
     } else {
       try {
         const { makeParafTransparent } = await import("@/lib/paraf-image");

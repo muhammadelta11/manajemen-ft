@@ -14,3 +14,29 @@ export function formatDate(value: Date | string | null | undefined) {
     year: "numeric",
   });
 }
+
+/** Nama file unduhan profesional dari perihal surat (tanpa nomor/kode teknis). */
+export function fileNameFromPerihal(perihal: string | null | undefined, ext = "pdf"): string {
+  const base =
+    (perihal ?? "")
+      .normalize("NFKC")
+      .replace(/[\/\\:*?"<>|]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\.pdf$/i, "")
+      .slice(0, 120) || "Surat";
+  return `${base}.${ext.replace(/^\./, "")}`;
+}
+
+/** Header Content-Disposition yang mendukung nama berhuruf/spasi Indonesia. */
+export function contentDisposition(filename: string, disposition: "inline" | "attachment" = "inline") {
+  const ascii =
+    filename
+      .normalize("NFKD")
+      .replace(/[^\x20-\x7E]/g, "")
+      .replace(/[\/\\:*?"<>|]+/g, "-")
+      .replace(/\s+/g, " ")
+      .trim() || "Surat.pdf";
+  const encoded = encodeURIComponent(filename);
+  return `${disposition}; filename="${ascii.replace(/"/g, "")}"; filename*=UTF-8''${encoded}`;
+}

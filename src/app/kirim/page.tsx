@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { KirimAplikasi } from "@/components/kirim-aplikasi";
+import { PublicHomeLink } from "@/components/public-home-link";
 
 export const instant = false;
 
@@ -22,15 +22,12 @@ export default function KirimPage() {
           Softfile untuk Tata Usaha. Surat kertas tetap diserahkan langsung ke loket.
         </p>
         <KirimAplikasi />
-        <p className="mt-4 text-center text-xs text-white/70">
-          <Link href="/cek" className="underline">
-            Cek keaslian surat
-          </Link>
-          {" · "}
-          <Link href="/lacak" className="underline">
-            Lacak
-          </Link>
-        </p>
+        <PublicHomeLink
+          links={[
+            { href: "/cek", label: "Cek keaslian" },
+            { href: "/lacak", label: "Lacak" },
+          ]}
+        />
       </div>
     </main>
   );

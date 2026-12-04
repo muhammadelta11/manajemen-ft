@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { contentDisposition, fileNameFromPerihal } from "@/lib/utils";
 
 export async function GET(
   _req: Request,
@@ -9,7 +10,7 @@ export async function GET(
   const admin = createAdminClient();
   const { data } = await admin
     .from("surat")
-    .select("is_signed, signed_pdf_base64, signed_file_name, status")
+    .select("is_signed, signed_pdf_base64, signed_file_name, perihal, status")
     .eq("id", id)
     .maybeSingle();
 
@@ -22,11 +23,18 @@ export async function GET(
   }
 
   const buffer = Buffer.from(data.signed_pdf_base64, "base64");
-  const safeName = (data.signed_file_name ?? "dokumen-asli.pdf").replace(/[^\w.\-]+/g, "_");
+  const stored = (data.signed_file_name ?? "").trim();
+  const looksTechnical =
+    !stored ||
+    /^surat[-_]?bertanda/i.test(stored) ||
+    /^pengesahan/i.test(stored) ||
+    /^dokumen[-_]?asli/i.test(stored);
+  const filename = looksTechnical ? fileNameFromPerihal(data.perihal) : fileNameFromPerihal(stored.replace(/\.pdf$/i, "") || data.perihal);
+
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${safeName}"`,
+      "Content-Disposition": contentDisposition(filename, "inline"),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

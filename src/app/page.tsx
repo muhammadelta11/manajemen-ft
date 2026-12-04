@@ -50,15 +50,16 @@ export default async function HomePage() {
               Manajemen <em>FT</em>
             </h1>
             <p className="home-lead">
-              Layanan persuratan fakultas yang rapi: kirim softfile, lacak status, dan pastikan
-              keaslian surat bertanda tangan digital.
+              Fakultas Teknik kini melayani surat-menyurat secara digital—paperless, efisien, dan
+              aman dari pemalsuan. Status surat bisa dipantau online, tanpa harus ke TU hanya untuk
+              bertanya.
             </p>
             <div className="home-cta">
               <Link href="/kirim" className="home-cta-primary">
-                Kirim surat
+                Mulai surat digital
               </Link>
-              <Link href="/lacak" className="home-cta-ghost">
-                Lacak status
+              <Link href="/cek" className="home-cta-ghost">
+                Cek keaslian
               </Link>
             </div>
           </div>
@@ -70,24 +71,51 @@ export default async function HomePage() {
           </div>
         </section>
 
-        <section className="home-section">
-          <h2 className="animate-fade-up">Layanan tanpa akun</h2>
+        <section className="home-section home-shift">
+          <p className="home-kicker animate-fade-up">Transformasi pelayanan</p>
+          <h2 className="animate-fade-up">Fakultas Teknik beralih ke persuratan digital</h2>
           <p className="home-section-lead animate-fade-up-delay-1">
-            Untuk mahasiswa, dosen, dan mitra di luar kampus. Tidak perlu masuk sebagai staf.
+            Kami mendorong layanan surat-menyurat yang efisien dan efektif: kirim softfile, pantau
+            proses dari mana saja, dan verifikasi dokumen bertanda tangan digital. Ini langkah
+            paperless sekaligus penguatan keamanan anti-palsu di lingkungan fakultas.
+          </p>
+          <ul className="home-pillars animate-fade-up-delay-2">
+            <li>
+              <strong>Tanpa antre status</strong>
+              <span>Lacak kesiapan surat online—tidak perlu datang ke TU hanya untuk bertanya.</span>
+            </li>
+            <li>
+              <strong>Paperless &amp; rapi</strong>
+              <span>Alur digital menekan waktu, kertas, dan biaya administrasi.</span>
+            </li>
+            <li>
+              <strong>Anti pemalsuan</strong>
+              <span>QR dan sidik dokumen menjaga keaslian surat keluar fakultas.</span>
+            </li>
+          </ul>
+          <p className="home-invite animate-fade-up-delay-2">
+            Mari beralih ke surat digital yang aman. Gunakan layanan di bawah—tanpa akun staf.
+          </p>
+        </section>
+
+        <section className="home-section">
+          <h2 className="animate-fade-up">Layanan publik</h2>
+          <p className="home-section-lead animate-fade-up-delay-1">
+            Untuk mahasiswa, dosen, dan mitra. Cukup buka tautan—tanpa masuk sebagai staf.
           </p>
           <div className="home-services animate-fade-up-delay-2">
             <Link href="/kirim">
               <em>01</em>
               <span>
-                <strong>Kirim softfile</strong>
-                <small>Serahkan berkas ke Tata Usaha lewat aplikasi.</small>
+                <strong>Kirim surat digital</strong>
+                <small>Serahkan softfile ke Tata Usaha melalui aplikasi.</small>
               </span>
               <i>→</i>
             </Link>
             <Link href="/lacak">
               <em>02</em>
               <span>
-                <strong>Lacak surat</strong>
+                <strong>Lacak status</strong>
                 <small>Pantau tahap proses dengan kode pelacakan.</small>
               </span>
               <i>→</i>
@@ -96,7 +124,7 @@ export default async function HomePage() {
               <em>03</em>
               <span>
                 <strong>Cek keaslian</strong>
-                <small>Pastikan dokumen bertanda tangan digital masih sah.</small>
+                <small>Pastikan dokumen resmi masih sah dan tidak dimanipulasi.</small>
               </span>
               <i>→</i>
             </Link>
@@ -118,7 +146,7 @@ export default async function HomePage() {
         </section>
 
         <footer className="home-footer">
-          Fakultas Teknik · Universitas Wahid Hasyim · Sistem Manajemen FT
+          Fakultas Teknik · Universitas Wahid Hasyim · Persuratan digital · Manajemen FT
         </footer>
       </div>
     </main>
