@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { seedProfileCookieAction } from "@/app/actions/auth";
+import { verifyTurnstileAction } from "@/app/actions/turnstile";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { homeForRole } from "@/lib/rbac";
 import type { AppRole } from "@/lib/roles";
@@ -10,19 +11,30 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TurnstileField } from "@/components/turnstile-field";
 
 export function LoginForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const turnstileOn = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
     startTransition(async () => {
+      if (turnstileOn) {
+        const gate = await verifyTurnstileAction(turnstileToken, "login");
+        if (!gate.ok) {
+          setError(gate.error);
+          return;
+        }
+      }
+
       const supabase = createBrowserSupabase();
       if (!supabase) {
         setError("Konfigurasi Supabase belum siap. Cek .env.local / Vercel env.");
@@ -102,13 +114,21 @@ export function LoginForm() {
         />
       </div>
 
+      <TurnstileField action="login" onTokenChange={setTurnstileToken} />
+
       {error ? (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           {error}
         </p>
       ) : null}
 
-      <Button type="submit" className="w-full" size="lg" disabled={pending} aria-busy={pending}>
+      <Button
+        type="submit"
+        className="w-full"
+        size="lg"
+        disabled={pending || (turnstileOn && !turnstileToken)}
+        aria-busy={pending}
+      >
         {pending ? (
           <>
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />

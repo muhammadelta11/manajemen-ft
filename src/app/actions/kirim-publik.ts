@@ -9,6 +9,7 @@ import { generateKodeTracking, logTracking } from "@/lib/tracking";
 import { bersihkanPengirim } from "@/lib/pengirim-filter";
 import { keperluanLabel, pemohonJenisLabel, usulkanArahDariTujuan } from "@/lib/kirim-meta";
 import { assertRateLimit, clientIp } from "@/lib/rate-limit";
+import { assertTurnstile } from "@/lib/turnstile";
 
 function str(value: FormDataEntryValue | null, max: number) {
   const text = String(value ?? "").replace(/[\0\r\n]/g, " ").trim();
@@ -44,6 +45,10 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
     limit: 6,
     windowMs: 10 * 60 * 1000,
     message: "Terlalu banyak kiriman dari jaringan ini. Coba lagi beberapa menit lagi.",
+  });
+  await assertTurnstile({
+    token: formData.get("cf-turnstile-response"),
+    action: "kirim",
   });
 
   const checked = await inspectPublicSuratFile(file);

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { KEPERLUAN_SURAT, PEMOHON_JENIS, type PemohonJenis } from "@/lib/kirim-meta";
+import { TurnstileField } from "@/components/turnstile-field";
 
 export function KirimAplikasi() {
   const [installed, setInstalled] = useState(false);
@@ -218,6 +219,7 @@ export function KirimAplikasi() {
           required
         />
       </div>
+      <TurnstileField action="kirim" />
       {error ? (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
           Surat belum terkirim. {error}

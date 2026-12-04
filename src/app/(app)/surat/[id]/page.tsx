@@ -16,6 +16,7 @@ import {
 } from "@/app/actions/surat";
 import { requireUser } from "@/lib/session";
 import { isDekan, isTU, isWakilDekan } from "@/lib/rbac";
+import { canViewSurat } from "@/lib/surat-access";
 import { formatDate } from "@/lib/utils";
 import { bolehSortir, statusLabel, statusTone, type SuratStatus } from "@/lib/surat-flow";
 import { getWakilDekan } from "@/lib/persuratan-roles";
@@ -64,6 +65,7 @@ export default async function SuratDetailPage({
     .is("deleted_at", null)
     .maybeSingle();
   if (!surat) notFound();
+  if (!canViewSurat(user, surat)) notFound();
 
   const [
     { data: tracking },

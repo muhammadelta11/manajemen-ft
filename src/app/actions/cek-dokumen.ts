@@ -7,6 +7,7 @@ import {
 } from "@/lib/dokumen-integritas";
 import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text";
 import { assertRateLimit, clientIp } from "@/lib/rate-limit";
+import { assertTurnstile } from "@/lib/turnstile";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
@@ -181,6 +182,10 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       limit: 8,
       windowMs: 10 * 60 * 1000,
       message: "Terlalu banyak pemeriksaan. Coba lagi beberapa menit lagi.",
+    });
+    await assertTurnstile({
+      token: formData.get("cf-turnstile-response"),
+      action: "cek",
     });
   } catch (err) {
     return {
