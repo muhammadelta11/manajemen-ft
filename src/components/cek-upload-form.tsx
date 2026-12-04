@@ -208,7 +208,11 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
                   warn={hasil.integritas.teksCocok === null}
                   delay="80ms"
                   label={
-                    hasil.integritas.teksCocok === false ? "Isi teks diubah" : "Isi teks sesuai"
+                    hasil.integritas.teksCocok === true
+                      ? "Isi teks sesuai"
+                      : hasil.integritas.teksCocok === false
+                        ? "Isi teks diubah"
+                        : "Isi teks belum terbaca"
                   }
                 />
                 <ResultRow

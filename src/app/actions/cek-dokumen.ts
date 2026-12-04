@@ -6,6 +6,7 @@ import { extractCanonicalFromPdf, hashFileBuffer } from "@/lib/dokumen-pdf-text"
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
 import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
+import { readStoredFile } from "@/lib/storage";
 import type { SuratSignatureRow } from "@/lib/types";
 
 export type HasilCekDokumen = {
@@ -36,6 +37,7 @@ type SuratCekRow = {
   jenis_surat: string;
   is_signed: boolean;
   file_arsip_checksum: string | null;
+  file_arsip_key?: string | null;
   isi_teks_hash: string | null;
   signed_pdf_checksum?: string | null;
   signed_pdf_base64?: string | null;
@@ -217,9 +219,9 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   let matchedSignedPdf = false;
 
   const suratSelectFull =
-    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
   const suratSelectBasic =
-    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, file_arsip_key, isi_teks_hash, signed_pdf_base64, kode_tracking";
   const probe = await admin.from("surat").select(suratSelectFull).limit(1);
   const hasSignedChecksumCol = !(
     probe.error && /signed_pdf_checksum|schema cache/i.test(probe.error.message)
@@ -434,17 +436,47 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // OCR hanya jika berkas belum bit-identik dan perlu bandingkan isi (PDF gambar)
-  if (!matchedSignedPdf && isPdf && (!textReadable || !uploadedTextHash)) {
-    try {
-      const ocrTeks = await extractCanonicalFromPdf(buffer, { ocr: true });
-      if (ocrTeks.rawLength > 20) {
-        uploadedTextHash = ocrTeks.textHash;
-        textReadable = true;
-        rawText = ocrTeks.raw || rawText;
+  // Jika belum bit-identik: pastikan ada sidik teks upload + resmi (OCR bila PDF gambar)
+  if (!matchedSignedPdf && isPdf) {
+    if (!textReadable || !uploadedTextHash) {
+      try {
+        const ocrTeks = await extractCanonicalFromPdf(buffer, { ocr: true });
+        if (ocrTeks.rawLength > 20) {
+          uploadedTextHash = ocrTeks.textHash;
+          textReadable = true;
+          rawText = ocrTeks.raw || rawText;
+        }
+      } catch {
+        /* biarkan */
       }
-    } catch {
-      /* biarkan tidak_terbaca */
+    }
+
+    // Surat gambar sering tanpa isi_teks_hash (TTD tanpa OCR) — hitung dari berkas asli di storage
+    if (!expectedText) {
+      try {
+        if (surat.file_arsip_key) {
+          const asli = await readStoredFile(surat.file_arsip_key);
+          const resmi = await extractCanonicalFromPdf(asli, { ocr: true });
+          if (resmi.rawLength > 20) {
+            expectedText = resmi.textHash;
+            await admin
+              .from("surat")
+              .update({
+                isi_teks_hash: resmi.textHash,
+                isi_teks_canonical: resmi.canonical.slice(0, 200_000),
+              })
+              .eq("id", surat.id);
+          }
+        } else if (surat.signed_pdf_base64) {
+          const resmi = await extractCanonicalFromPdf(
+            Buffer.from(surat.signed_pdf_base64, "base64"),
+            { ocr: true },
+          );
+          if (resmi.rawLength > 20) expectedText = resmi.textHash;
+        }
+      } catch {
+        /* tetap tanpa expectedText */
+      }
     }
   }
 
@@ -484,22 +516,22 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       integritas: {
         ...integritas,
         tingkat: "teks_berubah",
-        label: "Tidak sah — sidik teks berbeda",
+        label: "Tidak sah — isi teks diubah",
         deskripsi:
-          "QR mengarah ke surat resmi, tetapi sidik teks berkas ini tidak cocok dengan dokumen asli. Bisa karena isi diubah, atau hasil convert/re-export. Unduh PDF asli dari hasil pindai QR sebagai bukti.",
+          "QR mengarah ke surat resmi, tetapi isi teks berkas ini berbeda dari dokumen asli fakultas. Berkas tidak valid sebagai bukti keabsahan.",
       },
     };
   }
 
-  if (isSigned && signatureOk && !expectedText && !integritas.fileCocok) {
+  if (isSigned && signatureOk && !integritas.fileCocok && integritas.teksCocok === null) {
     return {
       ...base,
       integritas: {
         ...integritas,
         tingkat: "tidak_terbaca",
-        label: "TTD sah · teks belum bisa dibandingkan",
+        label: "TTD sah · teks belum terbaca",
         deskripsi:
-          "Tanda tangan Dekan valid, tetapi sidik teks tidak tersedia untuk dibandingkan. Buka dokumen asli dari hasil pindai QR.",
+          "Tanda tangan Dekan valid, tetapi isi berkas belum bisa dibaca untuk dibandingkan. Unggah ulang PDF yang lebih jelas atau buka dokumen asli lewat pindai QR.",
       },
     };
   }
