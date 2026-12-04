@@ -120,16 +120,11 @@ export function CekQrScan() {
 
   return (
     <div className="space-y-3 rounded-2xl bg-white p-5 shadow-xl">
-      <p className="text-sm text-stone-600">
-        Arahkan kamera ke <b>barcode/QR</b> pada surat keluar. Tidak perlu mengetik kode — penerima hanya
-        punya surat dan QR-nya.
-      </p>
-
       <div className="overflow-hidden rounded-xl bg-stone-900">
         <video ref={videoRef} playsInline muted className="mx-auto max-h-72 w-full object-cover" />
         {!scanning ? (
           <div className="flex h-48 items-center justify-center px-4 text-center text-sm text-white/70">
-            {supported ? "Kamera siap — ketuk mulai pindai" : "Pemindai kamera tidak tersedia di browser ini"}
+            {supported ? "Arahkan kamera ke QR pada surat" : "Kamera tidak tersedia di browser ini"}
           </div>
         ) : null}
       </div>
@@ -137,31 +132,27 @@ export function CekQrScan() {
       <div className="flex flex-wrap gap-2">
         {!scanning ? (
           <Button type="button" onClick={() => void startCamera()} className="flex-1">
-            Mulai pindai QR
+            Mulai pindai
           </Button>
         ) : (
           <Button type="button" variant="secondary" onClick={stopCamera} className="flex-1">
-            Hentikan kamera
+            Hentikan
           </Button>
         )}
       </div>
 
-      <div className="space-y-1">
-        <label className="text-xs font-medium text-stone-500">Atau unggah foto QR</label>
+      <label className="block text-xs text-stone-500">
+        Atau pilih foto QR
         <input
           type="file"
           accept="image/*"
           capture="environment"
-          className="block w-full text-sm"
+          className="mt-1 block w-full text-sm"
           onChange={(e) => void onQrImage(e.target.files?.[0])}
         />
-      </div>
+      </label>
 
       {error ? <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
-
-      <p className="text-xs text-stone-500">
-        Tip: di banyak HP, aplikasi kamera bawaan juga bisa membuka QR surat langsung ke halaman verifikasi.
-      </p>
     </div>
   );
 }

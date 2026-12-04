@@ -2,26 +2,21 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, FileSearch, Loader2, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, Check, FileSearch, Loader2, ShieldCheck, X } from "lucide-react";
 import { cekDokumenUploadAction, type HasilCekDokumen } from "@/app/actions/cek-dokumen";
 import { Button } from "@/components/ui/button";
 
 const TONE: Record<string, string> = {
   identik: "text-emerald-700",
   teks_sah: "text-teal-800",
-  teks_berubah: "text-rose-700",
+  teks_berubah: "text-rose-800",
   tidak_terbaca: "text-amber-800",
   belum_ditandatangani: "text-amber-800",
 };
 
-const SCAN_STEPS = [
-  "Membaca PDF di memori",
-  "Membandingkan sidik dokumen",
-  "Memeriksa paraf Wakil Dekan",
-  "Memeriksa tanda tangan Dekan",
-] as const;
+const SCAN_STEPS = ["Membaca berkas", "Mencocokkan arsip", "Membandingkan isi", "Memeriksa pengesahan"] as const;
 
-/** Penerima cukup unggah PDF — dicek di memori, tidak disimpan ke storage. */
+/** Unggah PDF untuk cek keaslian isi. Berkas tidak disimpan. */
 export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
   const [pending, start] = useTransition();
   const [hasil, setHasil] = useState<HasilCekDokumen | null>(null);
@@ -66,8 +61,10 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
   }
 
   const scanning = pending || (hasil !== null && !reveal);
+  const manipulasi = Boolean(hasil?.manipulasi);
   const verdictOk =
     Boolean(hasil?.found) &&
+    !manipulasi &&
     Boolean(hasil?.signatureOk) &&
     Boolean(hasil?.parafOk) &&
     (hasil?.integritas.tingkat === "identik" || hasil?.integritas.tingkat === "teks_sah");
@@ -76,21 +73,11 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
     <div className="space-y-4">
       {!scanning && !reveal ? (
         <form action={onSubmit} className="space-y-3 rounded-2xl bg-white p-5 shadow-xl">
-          <p className="text-sm text-stone-600">
-            Unggah <b>PDF surat keluar</b> yang Anda terima. Sistem membandingkan sidik berkas &amp; tanda
-            tangan — tanpa menyimpan file Anda.
-          </p>
-          <p className="rounded-xl bg-teal-50 px-3 py-2 text-xs leading-relaxed text-teal-900">
-            <ShieldCheck className="mr-1 inline h-3.5 w-3.5 align-text-bottom" aria-hidden />
-            File hanya dicek di memori server lalu dibuang. Tidak masuk storage / arsip.
-          </p>
           {hiddenToken ? <input type="hidden" name="token" value={hiddenToken} /> : null}
-          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-8 transition hover:border-teal-500/50 hover:bg-teal-50/40">
-            <FileSearch className="h-8 w-8 text-teal-700" aria-hidden />
-            <span className="text-sm font-semibold text-stone-800">
-              {fileName ?? "Pilih PDF surat"}
-            </span>
-            <span className="text-xs text-stone-500">PDF saja · tidak disimpan</span>
+          <label className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-10 transition hover:border-teal-500/40 hover:bg-teal-50/30">
+            <FileSearch className="h-8 w-8 text-teal-800" aria-hidden />
+            <span className="text-sm font-semibold text-stone-800">{fileName ?? "Pilih berkas PDF"}</span>
+            <span className="text-xs text-stone-500">Berkas tidak disimpan</span>
             <input
               ref={inputRef}
               name="berkas"
@@ -102,7 +89,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
             />
           </label>
           <Button type="submit" className="w-full" disabled={pending}>
-            Verifikasi berkas
+            Periksa keaslian
           </Button>
         </form>
       ) : null}
@@ -125,12 +112,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
               />
             </div>
           </div>
-          <p className="text-center text-sm font-semibold text-[#0b3d4a]">
-            {pending ? "Memverifikasi berkas…" : "Menyusun hasil…"}
-          </p>
-          <p className="mt-1 text-center text-xs text-stone-500">
-            {fileName ?? "PDF"} · tidak disimpan ke storage
-          </p>
+          <p className="text-center text-sm font-semibold text-[#0b3d4a]">Memeriksa dokumen…</p>
           <ul className="mt-5 space-y-2.5">
             {SCAN_STEPS.map((label, i) => {
               const done = step > i;
@@ -166,83 +148,87 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
       {error ? <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
 
       {reveal && hasil ? (
-        <div className="cek-result-in space-y-3 rounded-2xl bg-white p-6 shadow-xl">
+        <div
+          className={`cek-result-in space-y-3 rounded-2xl p-6 shadow-xl ${
+            manipulasi ? "border border-rose-400 bg-rose-50" : "bg-white"
+          }`}
+        >
           <div className="flex justify-center">
             <div
-              className={`flex h-16 w-16 items-center justify-center rounded-full ${
+              className={`flex h-14 w-14 items-center justify-center rounded-full ${
                 verdictOk
                   ? "bg-emerald-100 text-emerald-700"
-                  : hasil.found
-                    ? "bg-amber-100 text-amber-800"
-                    : "bg-rose-100 text-rose-700"
+                  : manipulasi
+                    ? "bg-rose-700 text-white"
+                    : hasil.found
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-rose-100 text-rose-700"
               }`}
             >
               {verdictOk ? (
-                <ShieldCheck className="cek-check-pop h-9 w-9" aria-hidden />
+                <ShieldCheck className="cek-check-pop h-8 w-8" aria-hidden />
+              ) : manipulasi ? (
+                <AlertTriangle className="cek-check-pop h-8 w-8" aria-hidden />
               ) : (
-                <X className="cek-check-pop h-8 w-8" aria-hidden />
+                <X className="cek-check-pop h-7 w-7" aria-hidden />
               )}
             </div>
           </div>
 
           {!hasil.found ? (
             <p className="text-center font-semibold text-rose-700">
-              {hasil.pesan ?? "Surat keluar tidak dikenali dari berkas ini."}
+              {hasil.pesan ?? "Dokumen tidak dikenali."}
             </p>
           ) : (
             <>
               <p
-                className={`text-center text-lg font-bold ${TONE[hasil.integritas.tingkat] ?? "text-stone-800"}`}
+                className={`text-center text-lg font-bold ${
+                  manipulasi ? "text-rose-800" : TONE[hasil.integritas.tingkat] ?? "text-stone-800"
+                }`}
               >
                 {hasil.integritas.label}
               </p>
               <p className="text-center text-sm text-stone-600">{hasil.integritas.deskripsi}</p>
-              <div className="rounded-xl bg-stone-50 px-4 py-3 text-center">
+
+              <div className="rounded-xl bg-white px-4 py-3 text-center ring-1 ring-stone-200">
                 <p className="font-medium text-stone-900">{hasil.perihal}</p>
                 <p className="text-sm text-stone-500">{hasil.nomor}</p>
               </div>
 
               <ul className="space-y-2 text-sm">
-                <li
-                  className={`cek-check-pop flex items-start gap-2 rounded-xl px-3 py-2 ${
-                    hasil.parafOk ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"
-                  }`}
-                  style={{ animationDelay: "80ms" }}
-                >
-                  {hasil.parafOk ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <X className="mt-0.5 h-4 w-4 shrink-0" />}
-                  <span>
-                    Paraf Wakil Dekan
-                    {hasil.parafOleh ? ` — ${hasil.parafOleh}` : ""}
-                  </span>
-                </li>
-                <li
-                  className={`cek-check-pop flex items-start gap-2 rounded-xl px-3 py-2 ${
-                    hasil.signatureOk ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-900"
-                  }`}
-                  style={{ animationDelay: "160ms" }}
-                >
-                  {hasil.signatureOk ? (
-                    <Check className="mt-0.5 h-4 w-4 shrink-0" />
-                  ) : (
-                    <X className="mt-0.5 h-4 w-4 shrink-0" />
-                  )}
-                  <span>
-                    Tanda tangan Dekan
-                    {hasil.penanda ? ` — ${hasil.penanda}` : ""}
-                    {hasil.waktu ? ` · ${new Date(hasil.waktu).toLocaleString("id-ID")}` : ""}
-                  </span>
-                </li>
-                <li
-                  className="cek-check-pop rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-500"
-                  style={{ animationDelay: "240ms" }}
-                >
-                  Berkas bit-identik: {hasil.integritas.fileCocok ? "ya" : "tidak"} · Teks sama:{" "}
-                  {hasil.integritas.teksCocok === null
-                    ? "tidak terukur"
-                    : hasil.integritas.teksCocok
-                      ? "ya"
-                      : "tidak"}
-                </li>
+                <ResultRow
+                  ok={Boolean(hasil.qrAsli)}
+                  warn={!hasil.qrAsli}
+                  delay="40ms"
+                  label="QR resmi"
+                />
+                <ResultRow
+                  ok={hasil.integritas.teksCocok === true}
+                  danger={hasil.integritas.teksCocok === false}
+                  warn={hasil.integritas.teksCocok === null}
+                  delay="80ms"
+                  label={
+                    hasil.integritas.teksCocok === false ? "Isi teks diubah" : "Isi teks sesuai"
+                  }
+                />
+                <ResultRow
+                  ok={Boolean(hasil.parafOk)}
+                  warn={!hasil.parafOk}
+                  delay="120ms"
+                  label={hasil.parafOleh ? `Paraf WD — ${hasil.parafOleh}` : "Paraf Wakil Dekan"}
+                />
+                <ResultRow
+                  ok={Boolean(hasil.signatureOk)}
+                  warn={!hasil.signatureOk}
+                  delay="160ms"
+                  label={
+                    hasil.penanda
+                      ? `TTD Dekan — ${hasil.penanda}${
+                          hasil.waktu ? ` · ${new Date(hasil.waktu).toLocaleString("id-ID")}` : ""
+                        }`
+                      : "Tanda tangan Dekan"
+                  }
+                />
               </ul>
 
               {hasil.token ? (
@@ -250,7 +236,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
                   href={`/verifikasi/${hasil.token}`}
                   className="inline-flex w-full items-center justify-center rounded-xl bg-[#0b3d4a] px-4 py-2.5 text-sm font-semibold text-white"
                 >
-                  Buka halaman verifikasi / unduh asli
+                  {manipulasi ? "Lihat dokumen asli" : "Unduh dokumen asli"}
                 </Link>
               ) : null}
             </>
@@ -269,10 +255,41 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
               setFileName(null);
             }}
           >
-            Cek berkas lain
+            Periksa berkas lain
           </Button>
         </div>
       ) : null}
     </div>
+  );
+}
+
+function ResultRow({
+  ok,
+  warn,
+  danger,
+  delay,
+  label,
+}: {
+  ok: boolean;
+  warn?: boolean;
+  danger?: boolean;
+  delay: string;
+  label: string;
+}) {
+  const tone = ok
+    ? "bg-emerald-50 text-emerald-900"
+    : danger
+      ? "bg-rose-100 text-rose-900"
+      : warn
+        ? "bg-amber-50 text-amber-900"
+        : "bg-stone-50 text-stone-700";
+  return (
+    <li
+      className={`cek-check-pop flex items-start gap-2 rounded-xl px-3 py-2 ${tone}`}
+      style={{ animationDelay: delay }}
+    >
+      {ok ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <X className="mt-0.5 h-4 w-4 shrink-0" />}
+      <span>{label}</span>
+    </li>
   );
 }

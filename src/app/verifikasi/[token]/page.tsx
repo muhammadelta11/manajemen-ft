@@ -52,23 +52,30 @@ export default async function VerifikasiPage({
     suratInfo = surat as SuratInfo | null;
   }
 
-  const bisaUnduh =
+  const bisaTampilAsli =
     Boolean(suratInfo) &&
     integrityOk &&
+    row?.tipe === "tanda_tangan" &&
     (["terbit", "arsip"].includes(suratInfo!.status) || Boolean(suratInfo!.is_signed));
 
+  const signedUrl = bisaTampilAsli ? `/api/surat/${row!.surat_id}/signed` : null;
+
   return (
-    <main className="min-h-screen bg-[linear-gradient(160deg,#07151d,#0b2230_55%,#0d9488)] px-4 py-12">
-      <div className="mx-auto max-w-lg">
-        <div className="mb-6 text-center text-white">
+    <main className="min-h-screen bg-[linear-gradient(160deg,#07151d,#0b2230_55%,#0d9488)] px-4 py-8 sm:py-12">
+      <div className={`mx-auto ${bisaTampilAsli ? "max-w-4xl" : "max-w-lg"}`}>
+        <div className="mb-5 text-center text-white">
           <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#c9a227]">
             Fakultas Teknik · Universitas Wahid Hasyim
           </p>
           <h1 className="font-display mt-2 text-3xl">Verifikasi Dokumen</h1>
-          <p className="mt-1 text-sm text-white/70">Hasil pindai QR pada surat resmi</p>
+          <p className="mt-1 text-sm text-white/70">
+            {bisaTampilAsli
+              ? "QR sah — menampilkan dokumen asli dari server fakultas"
+              : "Hasil pindai QR pada surat resmi"}
+          </p>
         </div>
 
-        <div className="rounded-2xl bg-white p-6 shadow-xl">
+        <div className="rounded-2xl bg-white p-5 shadow-xl sm:p-6">
           {!row ? (
             <div className="text-center">
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-100 text-2xl">
@@ -104,50 +111,64 @@ export default async function VerifikasiPage({
                   {!integrityOk
                     ? "Hash tidak cocok atau catatan telah dicabut."
                     : row.tipe === "tanda_tangan"
-                      ? "Tanda tangan Dekan valid. Unduh dokumen asli dari server fakultas di bawah."
+                      ? "Tanda tangan Dekan valid. Dokumen asli ditampilkan di bawah."
                       : "Ini paraf verifikasi internal Wakil Dekan, bukan pengesahan."}
                 </p>
               </div>
 
-              <dl className="mt-6 space-y-3 text-sm">
-                <Row label="Penanda tangan" value={row.penanda_nama} />
-                <Row label="Jabatan" value={row.penanda_jabatan} />
-                <Row
-                  label="Jenis"
-                  value={row.tipe === "tanda_tangan" ? "Tanda tangan" : "Paraf"}
-                />
-                <Row label="Waktu" value={new Date(row.signed_at).toLocaleString("id-ID")} />
-                {suratInfo ? (
-                  <>
-                    <Row label="Nomor surat" value={suratInfo.nomor_surat} />
-                    <Row label="Perihal" value={suratInfo.perihal} />
-                    <Row label="Kode pelacakan" value={suratInfo.kode_tracking ?? "—"} mono />
-                    <Row
-                      label="Sidik teks"
-                      value={suratInfo.isi_teks_hash ? `${suratInfo.isi_teks_hash.slice(0, 16)}…` : "—"}
-                      mono
-                      small
-                    />
-                  </>
-                ) : null}
-                <Row label="Hash tanda tangan" value={row.hash_sha256} mono small />
-              </dl>
-
-              {bisaUnduh ? (
-                <div className="mt-5 space-y-2">
-                  <a
-                    href={`/api/surat/${row.surat_id}/signed`}
-                    className="inline-flex h-10 w-full items-center justify-center rounded-lg bg-[var(--brand-deep,#0b3d4a)] text-sm font-semibold text-white"
-                  >
-                    Unduh dokumen bertanda (paraf + QR)
-                  </a>
-                  <Link
-                    href={`/cek?mode=upload&token=${token}`}
-                    className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-stone-300 text-sm font-semibold"
-                  >
-                    Bandingkan dengan upload PDF
-                  </Link>
+              {suratInfo ? (
+                <div className="mt-4 rounded-xl bg-stone-50 px-4 py-3 text-center text-sm">
+                  <p className="font-semibold text-stone-900">{suratInfo.perihal}</p>
+                  <p className="mt-0.5 text-stone-500">
+                    {suratInfo.nomor_surat}
+                    {suratInfo.kode_tracking ? ` · ${suratInfo.kode_tracking}` : ""}
+                  </p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    {row.penanda_nama}
+                    {row.penanda_jabatan ? ` · ${row.penanda_jabatan}` : ""} ·{" "}
+                    {new Date(row.signed_at).toLocaleString("id-ID")}
+                  </p>
                 </div>
+              ) : null}
+
+              {signedUrl ? (
+                <div className="mt-5 space-y-3">
+                  <div className="overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+                    <iframe
+                      title="Dokumen asli bertanda"
+                      src={signedUrl}
+                      className="h-[min(78vh,920px)] w-full bg-white"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <a
+                      href={signedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-[var(--brand-deep,#0b3d4a)] text-sm font-semibold text-white"
+                    >
+                      Buka / unduh dokumen asli
+                    </a>
+                    <Link
+                      href={`/cek?token=${token}`}
+                      className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-stone-300 text-sm font-semibold"
+                    >
+                      Bandingkan PDF lain
+                    </Link>
+                  </div>
+                </div>
+              ) : null}
+
+              {!bisaTampilAsli && integrityOk ? (
+                <dl className="mt-6 space-y-3 text-sm">
+                  <Row label="Penanda tangan" value={row.penanda_nama} />
+                  <Row label="Jabatan" value={row.penanda_jabatan} />
+                  <Row
+                    label="Jenis"
+                    value={row.tipe === "tanda_tangan" ? "Tanda tangan" : "Paraf"}
+                  />
+                  <Row label="Waktu" value={new Date(row.signed_at).toLocaleString("id-ID")} />
+                </dl>
               ) : null}
             </>
           )}

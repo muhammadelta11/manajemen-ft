@@ -8,6 +8,7 @@ import {
   type HasilIntegritas,
 } from "@/lib/dokumen-integritas";
 import { computeSignatureHash, type SignPayload } from "@/lib/sign";
+import { extractVerifyTokenFromPdf } from "@/lib/pdf-qr-token";
 import { parseSuratText } from "@/lib/surat-extract";
 import type { SuratSignatureRow } from "@/lib/types";
 
@@ -17,6 +18,7 @@ export type HasilCekDokumen = {
   nomor?: string;
   kodeTracking?: string | null;
   token?: string | null;
+  suratId?: string;
   /** TTD Dekan */
   penanda?: string | null;
   waktu?: string | null;
@@ -24,6 +26,9 @@ export type HasilCekDokumen = {
   /** Paraf WD */
   parafOk?: boolean;
   parafOleh?: string | null;
+  /** QR/TTD mengarah ke dokumen resmi, tetapi isi berkas diubah */
+  manipulasi?: boolean;
+  qrAsli?: boolean;
   pesan?: string;
   integritas: HasilIntegritas;
 };
@@ -40,6 +45,19 @@ type SuratCekRow = {
   signed_pdf_base64?: string | null;
   kode_tracking?: string | null;
 };
+
+function normalizeNomor(value: string): string {
+  return value.replace(/\s+/g, "").toUpperCase();
+}
+
+/** Ambil token dari URL /verifikasi/{token} di teks atau byte PDF. */
+function tokenFromPdfContent(rawText: string, buffer: Buffer): string | null {
+  const fromText = rawText.match(/\/verifikasi\/([a-f0-9]{32,64})/i)?.[1];
+  if (fromText) return fromText;
+  const asLatin = buffer.toString("latin1");
+  const fromBytes = asLatin.match(/\/verifikasi\/([a-f0-9]{32,64})/i)?.[1];
+  return fromBytes ?? null;
+}
 
 async function loadDeanSignature(admin: ReturnType<typeof createAdminClient>, suratId: string) {
   const { data: sig } = await admin
@@ -88,13 +106,60 @@ async function loadParafWd(admin: ReturnType<typeof createAdminClient>, suratId:
   return { parafOk: ok, parafOleh: nama };
 }
 
+async function loadSuratKeluarById(
+  admin: ReturnType<typeof createAdminClient>,
+  id: string,
+  suratCols: string,
+): Promise<SuratCekRow | null> {
+  const { data } = await admin
+    .from("surat")
+    .select(suratCols)
+    .eq("id", id)
+    .eq("jenis_surat", "keluar")
+    .is("deleted_at", null)
+    .maybeSingle();
+  return (data as unknown as SuratCekRow | null) ?? null;
+}
+
+function pickBestCandidate(candidates: SuratCekRow[], uploadedFileHash: string): {
+  surat: SuratCekRow | null;
+  matchedSignedPdf: boolean;
+} {
+  for (const c of candidates) {
+    if (c.signed_pdf_checksum && c.signed_pdf_checksum === uploadedFileHash) {
+      return { surat: c, matchedSignedPdf: true };
+    }
+  }
+  for (const c of candidates) {
+    if (c.signed_pdf_base64) {
+      try {
+        const signedBuf = Buffer.from(c.signed_pdf_base64, "base64");
+        if (hashFileBuffer(signedBuf) === uploadedFileHash) {
+          return { surat: c, matchedSignedPdf: true };
+        }
+      } catch {
+        /* base64 rusak */
+      }
+    }
+  }
+  for (const c of candidates) {
+    if (c.file_arsip_checksum && c.file_arsip_checksum === uploadedFileHash) {
+      return { surat: c, matchedSignedPdf: false };
+    }
+  }
+  if (candidates.length) {
+    return { surat: candidates.find((c) => c.is_signed) ?? candidates[0]!, matchedSignedPdf: false };
+  }
+  return { surat: null, matchedSignedPdf: false };
+}
+
 /** Unggah PDF lalu bandingkan hash berkas + hash teks dengan dokumen saat TTD. */
 export async function cekDokumenUploadAction(formData: FormData): Promise<HasilCekDokumen> {
   const file = formData.get("berkas");
   const kode = String(formData.get("kode") ?? "")
     .trim()
     .toUpperCase();
-  const token = String(formData.get("token") ?? "").trim();
+  let token = String(formData.get("token") ?? "").trim();
 
   const emptyIntegritas = (uploadedFileHash: string | null, uploadedTextHash: string | null, textReadable: boolean) =>
     nilaiIntegritas({
@@ -118,15 +183,27 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   const uploadedFileHash = hashFileBuffer(buffer);
   let uploadedTextHash: string | null = null;
   let textReadable = false;
-  let canonicalText = "";
+  let rawText = "";
   if ((file.type || "").includes("pdf") || file.name.toLowerCase().endsWith(".pdf")) {
     try {
       const teks = await extractCanonicalFromPdf(buffer);
       uploadedTextHash = teks.textHash;
       textReadable = teks.rawLength > 20;
-      canonicalText = teks.canonical;
+      rawText = teks.raw;
     } catch {
       textReadable = false;
+    }
+  }
+
+  // Token dari URL teks / byte PDF, lalu decode gambar QR tertanam (sama andal seperti scan kamera)
+  if (!token) {
+    token = tokenFromPdfContent(rawText, buffer) ?? "";
+  }
+  if (!token) {
+    try {
+      token = (await extractVerifyTokenFromPdf(buffer)) ?? "";
+    } catch {
+      token = "";
     }
   }
 
@@ -143,10 +220,10 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   const suratSelectBasic =
     "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_base64, kode_tracking";
   const probe = await admin.from("surat").select(suratSelectFull).limit(1);
-  const suratCols =
+  const hasSignedChecksumCol = !(
     probe.error && /signed_pdf_checksum|schema cache/i.test(probe.error.message)
-      ? suratSelectBasic
-      : suratSelectFull;
+  );
+  const suratCols = hasSignedChecksumCol ? suratSelectFull : suratSelectBasic;
 
   // 1) Token QR Dekan — hanya surat keluar
   if (token) {
@@ -166,14 +243,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       } catch {
         signatureOk = false;
       }
-      const { data } = await admin
-        .from("surat")
-        .select(suratCols)
-        .eq("id", row.surat_id)
-        .eq("jenis_surat", "keluar")
-        .is("deleted_at", null)
-        .maybeSingle();
-      surat = (data as unknown as SuratCekRow | null) ?? null;
+      surat = await loadSuratKeluarById(admin, row.surat_id, suratCols);
     }
   }
 
@@ -197,8 +267,8 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     surat = (data as unknown as SuratCekRow | null) ?? null;
   }
 
-  // 3) Hash PDF bertanda (hasil TTD) atau hash berkas asli
-  if (!surat && suratCols.includes("signed_pdf_checksum")) {
+  // 3) Hash PDF bertanda atau berkas asli
+  if (!surat && hasSignedChecksumCol) {
     const { data: bySigned } = await admin
       .from("surat")
       .select(suratCols)
@@ -219,46 +289,80 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       .eq("file_arsip_checksum", uploadedFileHash)
       .eq("jenis_surat", "keluar")
       .is("deleted_at", null)
+      .order("is_signed", { ascending: false })
+      .limit(1)
       .maybeSingle();
     surat = (byAsli as unknown as SuratCekRow | null) ?? null;
   }
 
-  // 4) Nomor surat dari isi PDF
-  if (!surat && canonicalText) {
-    const draft = parseSuratText(canonicalText);
-    const nomor = draft.nomorSurat.trim();
-    if (nomor.length >= 5) {
+  // 4) Sidik teks (tahan kompresi / cetak-ulang ringan)
+  if (!surat && uploadedTextHash && textReadable) {
+    const { data: byText } = await admin
+      .from("surat")
+      .select(suratCols)
+      .eq("isi_teks_hash", uploadedTextHash)
+      .eq("jenis_surat", "keluar")
+      .is("deleted_at", null)
+      .order("is_signed", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(5);
+    const picked = pickBestCandidate((byText as unknown as SuratCekRow[] | null) ?? [], uploadedFileHash);
+    surat = picked.surat;
+    matchedSignedPdf = picked.matchedSignedPdf;
+  }
+
+  // 5) Nomor surat dari teks mentah (bukan canonical lowercase)
+  if (!surat && rawText) {
+    const draft = parseSuratText(rawText);
+    const nomorNorm = normalizeNomor(draft.nomorSurat);
+    if (nomorNorm.length >= 5) {
       const { data: list } = await admin
         .from("surat")
         .select(suratCols)
-        .eq("nomor_surat", nomor)
         .eq("jenis_surat", "keluar")
+        .eq("is_signed", true)
         .is("deleted_at", null)
-        .order("is_signed", { ascending: false })
         .order("updated_at", { ascending: false })
-        .limit(5);
-      const candidates = (list as unknown as SuratCekRow[] | null) ?? [];
-      for (const c of candidates) {
-        if (c.signed_pdf_checksum && c.signed_pdf_checksum === uploadedFileHash) {
+        .limit(60);
+      const all = (list as unknown as SuratCekRow[] | null) ?? [];
+      const candidates = all.filter((c) => {
+        const n = normalizeNomor(c.nomor_surat || "");
+        return n === nomorNorm || n.includes(nomorNorm) || nomorNorm.includes(n);
+      });
+      const picked = pickBestCandidate(candidates, uploadedFileHash);
+      surat = picked.surat;
+      matchedSignedPdf = picked.matchedSignedPdf;
+    }
+  }
+
+  // 6) PDF bertanda tanpa checksum tersimpan — bandingkan hash ke signed_pdf_base64 terbaru
+  if (!surat) {
+    let q = admin
+      .from("surat")
+      .select(suratCols)
+      .eq("jenis_surat", "keluar")
+      .eq("is_signed", true)
+      .is("deleted_at", null)
+      .not("signed_pdf_base64", "is", null)
+      .order("updated_at", { ascending: false })
+      .limit(25);
+    if (hasSignedChecksumCol) {
+      q = q.is("signed_pdf_checksum", null);
+    }
+    const { data: orphans } = await q;
+    for (const c of (orphans as unknown as SuratCekRow[] | null) ?? []) {
+      if (!c.signed_pdf_base64) continue;
+      try {
+        if (hashFileBuffer(Buffer.from(c.signed_pdf_base64, "base64")) === uploadedFileHash) {
           surat = c;
           matchedSignedPdf = true;
+          if (hasSignedChecksumCol) {
+            await admin.from("surat").update({ signed_pdf_checksum: uploadedFileHash }).eq("id", c.id);
+          }
           break;
         }
-      }
-      if (!surat) {
-        for (const c of candidates) {
-          if (c.signed_pdf_base64) {
-            const signedBuf = Buffer.from(c.signed_pdf_base64, "base64");
-            if (hashFileBuffer(signedBuf) === uploadedFileHash) {
-              surat = c;
-              matchedSignedPdf = true;
-              break;
-            }
-          }
-        }
-      }
-      if (!surat && candidates.length) {
-        surat = candidates.find((c) => c.is_signed) ?? candidates[0] ?? null;
+      } catch {
+        /* skip */
       }
     }
   }
@@ -267,7 +371,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     return {
       found: false,
       pesan:
-        "Surat keluar tidak dikenali dari berkas ini. Unggah PDF yang Anda terima (hasil penerbitan fakultas), atau pindai QR pada surat.",
+        "Dokumen tidak dikenali. Unggah PDF bertanda, atau pindai QR pada surat.",
       integritas: emptyIntegritas(uploadedFileHash, uploadedTextHash, textReadable),
     };
   }
@@ -297,12 +401,43 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   ) {
     matchedSignedPdf = true;
   }
+  if (!matchedSignedPdf && surat.signed_pdf_base64) {
+    try {
+      if (hashFileBuffer(Buffer.from(surat.signed_pdf_base64, "base64")) === uploadedFileHash) {
+        matchedSignedPdf = true;
+        if (hasSignedChecksumCol && !surat.signed_pdf_checksum) {
+          await admin.from("surat").update({ signed_pdf_checksum: uploadedFileHash }).eq("id", surat.id);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  }
 
-  const expectedFile = matchedSignedPdf
+  // Bandingkan dengan dokumen resmi yang diterbitkan (PDF bertanda), bukan hanya berkas pra-TTD
+  let expectedFile = matchedSignedPdf
     ? surat.signed_pdf_checksum ?? uploadedFileHash
     : surat.file_arsip_checksum;
-  const expectedText = surat.isi_teks_hash;
+  let expectedText = surat.isi_teks_hash;
+
+  if (surat.signed_pdf_base64) {
+    try {
+      const official = Buffer.from(surat.signed_pdf_base64, "base64");
+      const officialFileHash = hashFileBuffer(official);
+      expectedFile = officialFileHash;
+      if (uploadedFileHash === officialFileHash) {
+        matchedSignedPdf = true;
+      } else if (textReadable) {
+        const officialTeks = await extractCanonicalFromPdf(official);
+        expectedText = officialTeks.textHash;
+      }
+    } catch {
+      /* pakai hash yang sudah ada */
+    }
+  }
+
   const isSigned = Boolean(surat.is_signed);
+  const qrAsli = Boolean(sigToken && signatureOk);
 
   const integritas = nilaiIntegritas({
     signed: isSigned && signatureOk,
@@ -313,29 +448,46 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     textReadable,
   });
 
+  const manipulasi = qrAsli && !integritas.fileCocok && integritas.teksCocok === false;
+
   const base = {
     found: true as const,
     perihal: surat.perihal,
     nomor: surat.nomor_surat,
     kodeTracking: surat.kode_tracking ?? null,
     token: sigToken,
+    suratId: surat.id,
     penanda,
     waktu,
     signatureOk,
     parafOk: paraf.parafOk,
     parafOleh: paraf.parafOleh,
+    qrAsli,
+    manipulasi,
   };
 
-  // Jika TTD ada tapi hash teks belum tersimpan (data lama), tetap laporkan signature
+  if (manipulasi) {
+    return {
+      ...base,
+      integritas: {
+        ...integritas,
+        tingkat: "teks_berubah",
+        label: "Tidak sah — isi diubah",
+        deskripsi:
+          "QR mengarah ke surat resmi, tetapi isi teks berkas ini berbeda dari dokumen asli. Berkas tidak valid sebagai bukti keabsahan.",
+      },
+    };
+  }
+
   if (isSigned && signatureOk && !expectedText && !integritas.fileCocok) {
     return {
       ...base,
       integritas: {
         ...integritas,
         tingkat: "tidak_terbaca",
-        label: "TTD sah · hash teks belum ada",
+        label: "TTD sah · teks belum bisa dibandingkan",
         deskripsi:
-          "Tanda tangan Dekan valid, tetapi sidik teks belum dicatat (surat lama). Bandingkan dengan unduhan resmi dari QR.",
+          "Tanda tangan Dekan valid, tetapi sidik teks tidak tersedia untuk dibandingkan. Buka dokumen asli dari hasil pindai QR.",
       },
     };
   }
@@ -370,9 +522,15 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
                 deskripsi:
                   "Paraf WD dan tanda tangan Dekan valid. " +
                   (integritas.tingkat === "identik"
-                    ? "Berkas sama persis dengan yang diterbitkan."
-                    : "Isi teks sama (berkas mungkin sudah dikompres)."),
+                    ? "Berkas sama persis dengan yang diterbitkan fakultas."
+                    : "Isi teks sama dengan dokumen resmi (berkas mungkin dikompres)."),
               }
-            : integritas,
+            : integritas.tingkat === "teks_berubah"
+              ? {
+                  ...integritas,
+                  label: "Tidak sah — isi berbeda",
+                  deskripsi: "Isi berkas tidak cocok dengan dokumen resmi fakultas.",
+                }
+              : integritas,
   };
 }

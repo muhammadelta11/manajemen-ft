@@ -69,6 +69,8 @@ export async function extractCanonicalFromPdf(buffer: Buffer): Promise<{
   canonical: string;
   textHash: string;
   rawLength: number;
+  /** Teks asli (sebelum canonicalize) — untuk parse nomor/perihal. */
+  raw: string;
 }> {
   const bytes = new Uint8Array(buffer);
   const { text } = await extractText(bytes, { mergePages: true });
@@ -78,6 +80,7 @@ export async function extractCanonicalFromPdf(buffer: Buffer): Promise<{
     canonical,
     textHash: hashText(canonical || "__empty__"),
     rawLength: joined.length,
+    raw: joined,
   };
 }
 
@@ -166,9 +169,9 @@ export function nilaiIntegritas(input: {
 
   return {
     tingkat: "teks_berubah",
-    label: "Tidak asli — teks berubah",
+    label: "Tidak sah — isi diubah",
     deskripsi:
-      "Ada perbedaan teks dibanding dokumen saat ditandatangani. Kemungkinan sudah diedit.",
+      "Isi teks berkas berbeda dari dokumen asli fakultas, meskipun QR masih mengarah ke catatan resmi.",
     fileCocok: false,
     teksCocok: false,
     teksHash: input.uploadedTextHash,

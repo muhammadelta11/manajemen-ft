@@ -10,7 +10,7 @@ export default async function CekKeaslianPage({
   searchParams: Promise<{ mode?: string; token?: string }>;
 }) {
   const sp = await searchParams;
-  const mode = sp.mode === "upload" ? "upload" : "scan";
+  const mode = sp.mode === "scan" ? "scan" : "upload";
   const tokenHint = sp.token?.trim() ?? "";
 
   return (
@@ -22,7 +22,9 @@ export default async function CekKeaslianPage({
           </p>
           <h1 className="font-display mt-2 text-3xl">Cek surat keluar</h1>
           <p className="mt-1 text-sm text-white/70">
-            Penerima cukup punya surat dan QR-nya. Pindai barcode atau unggah PDF — tanpa mengetik kode.
+            {mode === "scan"
+              ? "Pindai QR untuk membuka dan mengunduh dokumen asli."
+              : "Unggah PDF untuk memeriksa keaslian isi dokumen."}
           </p>
         </div>
 
@@ -30,22 +32,22 @@ export default async function CekKeaslianPage({
           <Link
             href="/cek"
             className={`rounded-xl px-3 py-2 text-center text-sm font-semibold ${
+              mode === "upload" ? "bg-white text-[#0b3d4a]" : "text-white/80"
+            }`}
+          >
+            Upload dokumen
+          </Link>
+          <Link
+            href="/cek?mode=scan"
+            className={`rounded-xl px-3 py-2 text-center text-sm font-semibold ${
               mode === "scan" ? "bg-white text-[#0b3d4a]" : "text-white/80"
             }`}
           >
             Pindai QR
           </Link>
-          <Link
-            href="/cek?mode=upload"
-            className={`rounded-xl px-3 py-2 text-center text-sm font-semibold ${
-              mode === "upload" ? "bg-white text-[#0b3d4a]" : "text-white/80"
-            }`}
-          >
-            Upload surat
-          </Link>
         </div>
 
-        {mode === "upload" ? <CekUploadForm hiddenToken={tokenHint} /> : <CekQrScan />}
+        {mode === "scan" ? <CekQrScan /> : <CekUploadForm hiddenToken={tokenHint} />}
 
         <p className="mt-6 text-center text-xs text-white/70">
           <Link href="/lacak" className="underline">

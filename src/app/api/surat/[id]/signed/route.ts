@@ -22,11 +22,13 @@ export async function GET(
   }
 
   const buffer = Buffer.from(data.signed_pdf_base64, "base64");
+  const safeName = (data.signed_file_name ?? "dokumen-asli.pdf").replace(/[^\w.\-]+/g, "_");
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${data.signed_file_name ?? "pengesahan.pdf"}"`,
+      "Content-Disposition": `inline; filename="${safeName}"`,
       "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
