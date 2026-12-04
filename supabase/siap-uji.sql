@@ -54,6 +54,7 @@ alter table public.surat add column if not exists isi_teks_hash text;
 alter table public.surat add column if not exists isi_teks_canonical text;
 alter table public.surat add column if not exists qr_layout jsonb;
 alter table public.surat add column if not exists minta_balasan_at timestamptz;
+alter table public.surat add column if not exists signed_pdf_checksum text;
 alter table public.users add column if not exists ttd_qr_layout jsonb;
 alter table public.users add column if not exists paraf_layout jsonb;
 

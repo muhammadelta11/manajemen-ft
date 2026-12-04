@@ -771,12 +771,14 @@ export async function sahkanDekanAction(formData: FormData) {
     throw new Error("Berkas PDF surat wajib ada untuk pengesahan tanpa halaman tambahan.");
   }
 
+  const signedChecksum = hashFileBuffer(signedPdf);
   const updateSurat: Record<string, unknown> = {
     status: "terbit",
     current_holder_id: surat.created_by,
     is_signed: true,
     signed_pdf_base64: signedPdf.toString("base64"),
     signed_file_name: signedName,
+    signed_pdf_checksum: signedChecksum,
     file_arsip_checksum: fileChecksum,
     qr_layout: qrLayout,
   };
@@ -786,8 +788,14 @@ export async function sahkanDekanAction(formData: FormData) {
   }
 
   let { error: updErr } = await admin.from("surat").update(updateSurat).eq("id", suratId);
-  if (updErr && /isi_teks|qr_layout|schema cache/i.test(updErr.message)) {
-    const { isi_teks_hash: _a, isi_teks_canonical: _b, qr_layout: _c, ...dasar } = updateSurat;
+  if (updErr && /isi_teks|qr_layout|signed_pdf_checksum|schema cache/i.test(updErr.message)) {
+    const {
+      isi_teks_hash: _a,
+      isi_teks_canonical: _b,
+      qr_layout: _c,
+      signed_pdf_checksum: _d,
+      ...dasar
+    } = updateSurat;
     ({ error: updErr } = await admin.from("surat").update(dasar).eq("id", suratId));
   }
   if (updErr) throw new Error(updErr.message);

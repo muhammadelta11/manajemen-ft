@@ -35,13 +35,14 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
     <div className="space-y-4">
       <form action={onSubmit} className="space-y-3 rounded-2xl bg-white p-5 shadow-xl">
         <p className="text-sm text-stone-600">
-          Unggah PDF yang ingin dicek. Sistem membandingkan <b>hash berkas</b> dan <b>hash teks</b> dengan
-          dokumen saat TTD Dekan — kompresi boleh, edit teks tidak.
+          Unggah PDF bertanda (hasil unduhan setelah TTD). Sistem mencari surat lewat hash berkas / nomor
+          di PDF, atau kode <span className="font-mono">FT-K-…</span> / token QR bila diisi. Surat keluar
+          tidak perlu lewat surat masuk.
         </p>
         <input
           name="kode"
           defaultValue={defaultKode}
-          placeholder="Kode pelacakan (opsional jika ada token QR)"
+          placeholder="Kode pelacakan FT-K-… / FT-M-… (opsional)"
           className="h-11 w-full rounded-xl border border-stone-200 px-3 text-sm uppercase outline-none"
         />
         <input
@@ -67,7 +68,9 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
       {hasil ? (
         <div className="rounded-2xl bg-white p-6 shadow-xl">
           {!hasil.found ? (
-            <p className="font-semibold text-rose-700">Surat tidak ditemukan dari kode/token.</p>
+            <p className="font-semibold text-rose-700">
+              {hasil.pesan ?? "Surat tidak ditemukan dari berkas/kode/token."}
+            </p>
           ) : (
             <>
               <p className={`text-lg font-bold ${TONE[hasil.integritas.tingkat] ?? "text-stone-800"}`}>

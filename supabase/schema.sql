@@ -121,6 +121,7 @@ create table public.surat (
   is_signed boolean not null default false,
   signed_pdf_base64 text,
   signed_file_name text,
+  signed_pdf_checksum text,
   -- Integritas isi saat TTD (hash teks kanonik + layout QR terakhir)
   isi_teks_hash text,
   isi_teks_canonical text,
