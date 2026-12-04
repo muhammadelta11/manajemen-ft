@@ -130,12 +130,14 @@ export async function pdfPageVisualHash(buffer: Buffer): Promise<bigint | null> 
       .raw()
       .toBuffer({ resolveWithObject: true });
 
-    let hash = 0n;
+    const ZERO = BigInt(0);
+    const ONE = BigInt(1);
+    let hash = ZERO;
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         const left = data[y * 17 + x] ?? 0;
         const right = data[y * 17 + x + 1] ?? 0;
-        hash = (hash << 1n) | (left < right ? 1n : 0n);
+        hash = (hash << ONE) | (left < right ? ONE : ZERO);
       }
     }
     return hash;
@@ -145,11 +147,13 @@ export async function pdfPageVisualHash(buffer: Buffer): Promise<bigint | null> 
 }
 
 export function visualHashDistance(a: bigint, b: bigint): number {
+  const ZERO = BigInt(0);
+  const ONE = BigInt(1);
   let x = a ^ b;
   let count = 0;
-  while (x > 0n) {
-    count += Number(x & 1n);
-    x >>= 1n;
+  while (x > ZERO) {
+    count += Number(x & ONE);
+    x >>= ONE;
   }
   return count;
 }
