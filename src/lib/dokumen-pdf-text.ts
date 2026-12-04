@@ -17,10 +17,11 @@ export function hashFileBuffer(buffer: Buffer): string {
 
 export type ExtractPdfTextOptions = {
   /**
-   * OCR jika layer teks hampir kosong (PDF gambar).
-   * Matikan di jalur TTD Dekan agar pengesahan tidak lambat/timeout.
+   * - true: OCR jika layer teks hampir kosong (default)
+   * - false: hanya layer teks (cepat; untuk TTD)
+   * - "force": selalu OCR gambar halaman (untuk bandingkan keaslian adil vs arsip scan)
    */
-  ocr?: boolean;
+  ocr?: boolean | "force";
 };
 
 /**
@@ -37,23 +38,28 @@ export async function extractCanonicalFromPdf(
   raw: string;
   viaOcr: boolean;
 }> {
-  const allowOcr = options.ocr !== false;
+  const ocrMode = options.ocr === undefined ? true : options.ocr;
   const bytes = new Uint8Array(buffer);
   let joined = "";
   let viaOcr = false;
 
-  try {
-    const { text } = await extractText(new Uint8Array(bytes), { mergePages: true });
-    joined = Array.isArray(text) ? text.join("\n") : String(text ?? "");
-  } catch {
-    joined = "";
-  }
+  if (ocrMode === "force") {
+    joined = await ocrPdfPageImages(bytes);
+    viaOcr = joined.trim().length > 0;
+  } else {
+    try {
+      const { text } = await extractText(new Uint8Array(bytes), { mergePages: true });
+      joined = Array.isArray(text) ? text.join("\n") : String(text ?? "");
+    } catch {
+      joined = "";
+    }
 
-  if (allowOcr && joined.trim().length < 40) {
-    const ocr = await ocrPdfPageImages(bytes);
-    if (ocr.trim().length > joined.trim().length) {
-      joined = ocr;
-      viaOcr = true;
+    if (ocrMode === true && joined.trim().length < 40) {
+      const ocr = await ocrPdfPageImages(bytes);
+      if (ocr.trim().length > joined.trim().length) {
+        joined = ocr;
+        viaOcr = true;
+      }
     }
   }
 

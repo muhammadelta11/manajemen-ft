@@ -97,6 +97,67 @@ export function textSimilarity(a: string, b: string): number {
 /** Ambang kemiripan token untuk jalur convert/OCR. */
 export const TEXT_SIMILARITY_OK = 0.84;
 
+function significantTokens(s: string): Set<string> {
+  return new Set(s.split(/\s+/).filter((t) => t.length >= 4));
+}
+
+/** Token signifikan yang hanya muncul di salah satu sisi. */
+export function exclusiveSignificantCount(a: string, b: string): number {
+  const ta = significantTokens(a);
+  const tb = significantTokens(b);
+  let n = 0;
+  for (const t of ta) if (!tb.has(t)) n += 1;
+  for (const t of tb) if (!ta.has(t)) n += 1;
+  return n;
+}
+
+/**
+ * Pasangan kata mirip (jarak 1–3) di sisi eksklusif —
+ * tipikal edit beberapa huruf setelah convert (bukan noise OCR massal).
+ */
+export function nearWordEditCount(a: string, b: string): number {
+  const ta = significantTokens(a);
+  const tb = significantTokens(b);
+  const onlyA = [...ta].filter((t) => !tb.has(t));
+  const onlyB = [...tb].filter((t) => !ta.has(t));
+  if (!onlyA.length || !onlyB.length) return 0;
+
+  let paired = 0;
+  const used = new Set<number>();
+  for (const x of onlyA) {
+    let best = 99;
+    let bestJ = -1;
+    for (let j = 0; j < onlyB.length; j++) {
+      if (used.has(j)) continue;
+      const y = onlyB[j]!;
+      if (Math.abs(x.length - y.length) > 2) continue;
+      const d = boundedEditDistance(x, y, 4);
+      if (d >= 1 && d < best) {
+        best = d;
+        bestJ = j;
+      }
+    }
+    if (bestJ >= 0 && best <= 3) {
+      paired += 1;
+      used.add(bestJ);
+    }
+  }
+  return paired;
+}
+
+export function charSimilarity(a: string, b: string): number {
+  const left = a.trim();
+  const right = b.trim();
+  if (!left && !right) return 1;
+  if (!left || !right) return 0;
+  const maxLen = Math.max(left.length, right.length);
+  const dist = boundedEditDistance(left, right, Math.min(80, Math.ceil(maxLen * 0.2)));
+  if (dist > Math.min(80, Math.ceil(maxLen * 0.2))) {
+    return Math.max(0, 1 - (dist + 1) / maxLen);
+  }
+  return Math.max(0, 1 - dist / maxLen);
+}
+
 /**
  * Jarak edit terbatas — untuk membedakan ubahan kecil (mis. titik)
  * dari noise convert yang biasanya banyak perbedaannya.
@@ -220,13 +281,22 @@ export function nilaiIntegritas(input: {
   const expectedCanon = (input.expectedCanonical ?? "").trim();
   const uploadedCanon = (input.uploadedCanonical ?? "").trim();
   if (expectedCanon && uploadedCanon) {
-    const dist = boundedEditDistance(expectedCanon, uploadedCanon, 12);
-    if (dist >= 1 && dist <= 8) {
+    const lenRatio =
+      Math.min(expectedCanon.length, uploadedCanon.length) /
+      Math.max(expectedCanon.length, uploadedCanon.length);
+    const dist = boundedEditDistance(expectedCanon, uploadedCanon, 28);
+    const sim = textSimilarity(expectedCanon, uploadedCanon);
+    const exclusive = exclusiveSignificantCount(expectedCanon, uploadedCanon);
+    const nearEdits = nearWordEditCount(expectedCanon, uploadedCanon);
+    const chars = charSimilarity(expectedCanon, uploadedCanon);
+
+    // Ubahan kecil / beberapa huruf — termasuk setelah convert (bukan noise OCR massal)
+    if (dist >= 1 && dist <= 24) {
       return {
         tingkat: "teks_berubah",
         label: "Tidak sah — ada perubahan teks",
         deskripsi:
-          "Ditemukan perbedaan kecil pada isi teks dibanding dokumen asli (misalnya penambahan/penghapusan karakter). Berkas tidak dianggap salinan sah.",
+          "Ditemukan perbedaan pada isi teks dibanding dokumen asli (misalnya ubahan huruf/kata). Berkas tidak dianggap salinan sah.",
         fileCocok: false,
         teksCocok: false,
         teksHash: input.uploadedTextHash,
@@ -234,9 +304,41 @@ export function nilaiIntegritas(input: {
       };
     }
 
-    const sim = textSimilarity(expectedCanon, uploadedCanon);
-    // Convert/re-render: jarak teks besar + token mirip (+ visual berubah besar bila ada)
-    if (dist > 8 && sim >= TEXT_SIMILARITY_OK && (visualRerender || visual === null)) {
+    // Sedikit kata diganti/diedit (1–5 pasangan mirip) → manipulasi, bukan convert murni
+    if (nearEdits >= 1 && nearEdits <= 5 && exclusive <= 12 && lenRatio >= 0.88) {
+      return {
+        tingkat: "teks_berubah",
+        label: "Tidak sah — ada perubahan teks",
+        deskripsi:
+          "Terdeteksi ubahan pada kata/huruf dibanding dokumen resmi (sering terjadi setelah convert lalu diedit). Berkas tidak dianggap salinan sah.",
+        fileCocok: false,
+        teksCocok: false,
+        teksHash: input.uploadedTextHash,
+        fileHash: input.uploadedFileHash,
+      };
+    }
+
+    // Beberapa token berbeda tanpa pasangan mirip = ganti kata
+    if (exclusive >= 1 && exclusive <= 6 && lenRatio >= 0.9 && chars < 0.995) {
+      return {
+        tingkat: "teks_berubah",
+        label: "Tidak sah — ada perubahan teks",
+        deskripsi:
+          "Sebagian kata berbeda dari dokumen resmi. Berkas tidak dianggap salinan sah.",
+        fileCocok: false,
+        teksCocok: false,
+        teksHash: input.uploadedTextHash,
+        fileHash: input.uploadedFileHash,
+      };
+    }
+
+    // Convert/re-render: banyak noise OCR ATAU hampir identik di level karakter
+    const convertNoise =
+      (exclusive > 6 || nearEdits > 5 || chars >= 0.97) &&
+      sim >= TEXT_SIMILARITY_OK &&
+      (visualRerender || visual === null);
+
+    if (convertNoise) {
       return {
         tingkat: "teks_sah",
         label: "Sah — isi sama, bukan berkas murni",

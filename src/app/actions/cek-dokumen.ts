@@ -450,47 +450,52 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     }
   }
 
-  // Jika belum bit-identik: pastikan ada teks upload + resmi (OCR bila PDF gambar)
+  // Belum bit-identik: bandingkan OCR↔OCR (bukan layer teks Word vs OCR arsip)
+  // agar convert lalu edit huruf terdeteksi, sementara convert murni tetap toleran.
   if (!matchedSignedPdf && isPdf) {
-    if (!textReadable || !uploadedTextHash || !uploadedCanonical) {
-      try {
-        const ocrTeks = await extractCanonicalFromPdf(buffer, { ocr: true });
-        if (ocrTeks.rawLength > 20) {
-          uploadedTextHash = ocrTeks.textHash;
+    try {
+      const ocrUpload = await extractCanonicalFromPdf(buffer, { ocr: "force" });
+      if (ocrUpload.rawLength > 20) {
+        uploadedTextHash = ocrUpload.textHash;
+        textReadable = true;
+        rawText = ocrUpload.raw || rawText;
+        uploadedCanonical = ocrUpload.canonical;
+      } else if (!uploadedCanonical) {
+        const fallback = await extractCanonicalFromPdf(buffer, { ocr: true });
+        if (fallback.rawLength > 20) {
+          uploadedTextHash = fallback.textHash;
           textReadable = true;
-          rawText = ocrTeks.raw || rawText;
-          uploadedCanonical = ocrTeks.canonical;
+          rawText = fallback.raw || rawText;
+          uploadedCanonical = fallback.canonical;
         }
-      } catch {
-        /* biarkan */
       }
+    } catch {
+      /* biarkan */
     }
 
-    // Surat gambar sering tanpa sidik teks — hitung dari berkas asli di storage
+    // Sidik resmi: OCR paksa (sekali, lalu disimpan) agar sebanding dengan OCR upload
     if (!expectedText || !expectedCanonical) {
       try {
+        let resmiBuf: Buffer | null = null;
         if (surat.file_arsip_key) {
-          const asli = await readStoredFile(surat.file_arsip_key);
-          const resmi = await extractCanonicalFromPdf(asli, { ocr: true });
-          if (resmi.rawLength > 20) {
-            expectedText = resmi.textHash;
-            expectedCanonical = resmi.canonical;
-            await admin
-              .from("surat")
-              .update({
-                isi_teks_hash: resmi.textHash,
-                isi_teks_canonical: resmi.canonical.slice(0, 200_000),
-              })
-              .eq("id", surat.id);
-          }
+          resmiBuf = await readStoredFile(surat.file_arsip_key);
         } else if (surat.signed_pdf_base64) {
-          const resmi = await extractCanonicalFromPdf(
-            Buffer.from(surat.signed_pdf_base64, "base64"),
-            { ocr: true },
-          );
+          resmiBuf = Buffer.from(surat.signed_pdf_base64, "base64");
+        }
+        if (resmiBuf) {
+          const resmi = await extractCanonicalFromPdf(resmiBuf, { ocr: "force" });
           if (resmi.rawLength > 20) {
             expectedText = resmi.textHash;
             expectedCanonical = resmi.canonical;
+            if (surat.file_arsip_key) {
+              await admin
+                .from("surat")
+                .update({
+                  isi_teks_hash: resmi.textHash,
+                  isi_teks_canonical: resmi.canonical.slice(0, 200_000),
+                })
+                .eq("id", surat.id);
+            }
           }
         }
       } catch {
