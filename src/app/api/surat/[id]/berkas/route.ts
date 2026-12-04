@@ -25,8 +25,13 @@ export async function GET(
   let buffer: Buffer;
   try {
     buffer = await readStoredFile(data.file_arsip_key);
-  } catch {
-    return new NextResponse("Berkas surat tidak bisa dibaca.", { status: 404 });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : "unknown";
+    console.error("[berkas]", data.file_arsip_key, detail);
+    return new NextResponse(
+      "Berkas surat tidak bisa dibaca. File mungkin belum tersimpan di storage — minta TU unggah ulang.",
+      { status: 404 },
+    );
   }
 
   const mime = data.file_arsip_mime || "application/octet-stream";

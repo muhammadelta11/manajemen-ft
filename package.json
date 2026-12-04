@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "db:seed": "node --env-file=.env.local scripts/seed.mjs",
-    "db:reset-persuratan": "node --env-file=.env.local scripts/reset-persuratan.mjs"
+    "db:reset-persuratan": "node --env-file=.env.local scripts/reset-persuratan.mjs",
+    "db:migrate-uploads": "node --env-file=.env.local scripts/migrate-uploads-to-supabase.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1176.0",
@@ -26,6 +27,7 @@
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^3.7.1",
     "tesseract.js": "^7.0.0",
     "unpdf": "^2.2.3",
@@ -39,6 +41,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sharp": "^0.31.1",
     "@types/web-push": "^3.6.4",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",

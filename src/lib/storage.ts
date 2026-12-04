@@ -2,9 +2,12 @@ import { createHash, randomUUID } from "crypto";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { compressBerkas } from "@/lib/compress-berkas";
 
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png"]);
 const MAX_BYTES = 10 * 1024 * 1024;
+const SUPABASE_BUCKET = "surat";
 
 export type StoredFile = {
   key: string;
@@ -14,9 +17,9 @@ export type StoredFile = {
 };
 
 function getS3() {
-  const endpoint = process.env.MINIO_ENDPOINT;
-  const accessKey = process.env.MINIO_ACCESS_KEY;
-  const secretKey = process.env.MINIO_SECRET_KEY;
+  const endpoint = process.env.MINIO_ENDPOINT?.trim();
+  const accessKey = process.env.MINIO_ACCESS_KEY?.trim();
+  const secretKey = process.env.MINIO_SECRET_KEY?.trim();
   if (!endpoint || !accessKey || !secretKey) return null;
 
   return new S3Client({
@@ -28,6 +31,12 @@ function getS3() {
       secretAccessKey: secretKey,
     },
   });
+}
+
+function useLocalDisk() {
+  // Disk lokal hanya untuk development — di Vercel/serverless tidak persisten.
+  if (process.env.VERCEL) return false;
+  return process.env.STORAGE_DRIVER === "local" || process.env.NODE_ENV === "development";
 }
 
 export function assertAllowedFile(mime: string, size: number) {
@@ -47,16 +56,63 @@ function buildKey(folder: string, filename: string) {
   return `${folder}/${yyyy}/${mm}/${randomUUID()}-${safe}`;
 }
 
+function assertSafeKey(key: string) {
+  if (!key || key.includes("..") || key.startsWith("/") || key.includes("\\")) {
+    throw new Error("Kunci berkas tidak valid.");
+  }
+}
+
+/** Pastikan bucket private ada (idempotent). */
+async function ensureSuratBucket() {
+  const admin = createAdminClient();
+  const { data: buckets } = await admin.storage.listBuckets();
+  if ((buckets ?? []).some((b) => b.name === SUPABASE_BUCKET)) return;
+  const { error } = await admin.storage.createBucket(SUPABASE_BUCKET, {
+    public: false,
+    fileSizeLimit: MAX_BYTES,
+    allowedMimeTypes: [...ALLOWED_MIME],
+  });
+  if (error && !/already exists|duplicate/i.test(error.message)) {
+    throw new Error(`Gagal menyiapkan penyimpanan berkas: ${error.message}`);
+  }
+}
+
+async function putSupabase(key: string, buffer: Buffer, mime: string) {
+  await ensureSuratBucket();
+  const admin = createAdminClient();
+  const { error } = await admin.storage.from(SUPABASE_BUCKET).upload(key, buffer, {
+    contentType: mime,
+    upsert: true,
+  });
+  if (error) throw new Error(`Gagal mengunggah berkas: ${error.message}`);
+}
+
+async function readSupabase(key: string): Promise<Buffer> {
+  const admin = createAdminClient();
+  const { data, error } = await admin.storage.from(SUPABASE_BUCKET).download(key);
+  if (error || !data) throw new Error(error?.message ?? "Berkas tidak ditemukan di storage.");
+  return Buffer.from(await data.arrayBuffer());
+}
+
 /** Simpan berkas yang sudah lolos pemeriksaan isi. Nama di server tidak memakai nama pengirim. */
 export async function storeCheckedFile(
   folder: "surat",
   file: { buffer: Buffer; mime: string; ext: "pdf" | "jpg" | "png" },
 ): Promise<StoredFile> {
   assertAllowedFile(file.mime, file.buffer.length);
-  const checksum = createHash("sha256").update(file.buffer).digest("hex");
-  const key = buildKey(folder, `surat.${file.ext}`);
-  await putObject(key, file.buffer, file.mime);
-  return { key, mime: file.mime, size: file.buffer.length, checksum };
+  const compressed = await compressBerkas(file.mime, file.buffer);
+  assertAllowedFile(compressed.mime, compressed.buffer.length);
+  const checksum = createHash("sha256").update(compressed.buffer).digest("hex");
+  const key = buildKey(folder, `surat.${compressed.ext}`);
+  await putObject(key, compressed.buffer, compressed.mime);
+  if (compressed.after < compressed.before) {
+    console.info(
+      `[storage] kompres ${folder}: ${compressed.before} → ${compressed.after} byte (−${Math.round(
+        (1 - compressed.after / compressed.before) * 100,
+      )}%)`,
+    );
+  }
+  return { key, mime: compressed.mime, size: compressed.buffer.length, checksum };
 }
 
 export async function storeFile(
@@ -65,14 +121,24 @@ export async function storeFile(
 ): Promise<StoredFile> {
   const buffer = Buffer.from(await file.arrayBuffer());
   assertAllowedFile(file.type, buffer.length);
-  const checksum = createHash("sha256").update(buffer).digest("hex");
-  const key = buildKey(folder, file.name);
-  await putObject(key, buffer, file.type);
+  const compressed = await compressBerkas(file.type || "application/octet-stream", buffer);
+  assertAllowedFile(compressed.mime, compressed.buffer.length);
+  const checksum = createHash("sha256").update(compressed.buffer).digest("hex");
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "berkas";
+  const key = buildKey(folder, `${baseName}.${compressed.ext}`);
+  await putObject(key, compressed.buffer, compressed.mime);
+  if (compressed.after < compressed.before) {
+    console.info(
+      `[storage] kompres ${folder}: ${compressed.before} → ${compressed.after} byte (−${Math.round(
+        (1 - compressed.after / compressed.before) * 100,
+      )}%)`,
+    );
+  }
 
   return {
     key,
-    mime: file.type,
-    size: buffer.length,
+    mime: compressed.mime,
+    size: compressed.buffer.length,
     checksum,
   };
 }
@@ -89,6 +155,7 @@ function resolveLocalPath(key: string) {
 }
 
 async function putObject(key: string, buffer: Buffer, mime: string) {
+  assertSafeKey(key);
   const s3 = getS3();
   const bucket = process.env.MINIO_BUCKET ?? "manajeman-ft";
   if (s3) {
@@ -102,16 +169,24 @@ async function putObject(key: string, buffer: Buffer, mime: string) {
     );
     return;
   }
-  const { full } = resolveLocalPath(key);
-  await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, buffer);
+
+  // Prefer Supabase Storage (tahan lama di production). Mirror ke disk lokal di development.
+  await putSupabase(key, buffer, mime);
+
+  if (useLocalDisk()) {
+    try {
+      const { full } = resolveLocalPath(key);
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, buffer);
+    } catch {
+      /* mirror lokal opsional */
+    }
+  }
 }
 
 /** Baca berkas yang disimpan lewat storeFile / storeCheckedFile. */
 export async function readStoredFile(key: string): Promise<Buffer> {
-  if (!key || key.includes("..") || key.startsWith("/") || key.includes("\\")) {
-    throw new Error("Kunci berkas tidak valid.");
-  }
+  assertSafeKey(key);
   const s3 = getS3();
   const bucket = process.env.MINIO_BUCKET ?? "manajeman-ft";
   if (s3) {
@@ -125,6 +200,21 @@ export async function readStoredFile(key: string): Promise<Buffer> {
     if (!bytes) throw new Error("Berkas kosong.");
     return Buffer.from(bytes);
   }
-  const { full } = resolveLocalPath(key);
-  return readFile(full);
+
+  // Coba Supabase dulu, lalu disk lokal (berkas lama sebelum migrasi storage).
+  try {
+    return await readSupabase(key);
+  } catch (supabaseErr) {
+    if (useLocalDisk()) {
+      try {
+        const { full } = resolveLocalPath(key);
+        return await readFile(full);
+      } catch {
+        /* fall through */
+      }
+    }
+    throw supabaseErr instanceof Error
+      ? supabaseErr
+      : new Error("Berkas surat tidak bisa dibaca.");
+  }
 }
