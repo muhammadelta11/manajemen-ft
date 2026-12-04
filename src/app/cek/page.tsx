@@ -27,28 +27,48 @@ export default async function CekKeaslianPage({
     waktu: string | null;
     token: string | null;
     suratId: string;
+    parafOk: boolean;
+    parafOleh: string | null;
   } | null = null;
   let missing = false;
+  let masukHint = false;
 
   if (code && mode === "scan") {
+    if (code.startsWith("FT-M-")) {
+      masukHint = true;
+      missing = true;
+    }
     const admin = createAdminClient();
-    const { data: surat } = await admin
-      .from("surat")
-      .select("id, perihal, nomor_surat, status, is_signed")
-      .eq("kode_tracking", code)
-      .is("deleted_at", null)
-      .maybeSingle();
+    const { data: surat } = masukHint
+      ? { data: null }
+      : await admin
+          .from("surat")
+          .select("id, perihal, nomor_surat, status, is_signed, jenis_surat")
+          .eq("kode_tracking", code)
+          .eq("jenis_surat", "keluar")
+          .is("deleted_at", null)
+          .maybeSingle();
 
     if (!surat) missing = true;
     else {
-      const { data: sig } = await admin
-        .from("surat_signature")
-        .select("*")
-        .eq("surat_id", surat.id)
-        .eq("tipe", "tanda_tangan")
-        .order("signed_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const [{ data: sig }, { data: paraf }] = await Promise.all([
+        admin
+          .from("surat_signature")
+          .select("*")
+          .eq("surat_id", surat.id)
+          .eq("tipe", "tanda_tangan")
+          .order("signed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        admin
+          .from("surat_signature")
+          .select("penanda_nama, penanda_jabatan, is_valid, paraf_image")
+          .eq("surat_id", surat.id)
+          .eq("tipe", "paraf")
+          .order("signed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
       const row = sig as SuratSignatureRow | null;
       let intact = false;
       if (row) {
@@ -68,6 +88,10 @@ export default async function CekKeaslianPage({
         waktu: row?.signed_at ?? null,
         token: row?.token ?? null,
         suratId: surat.id as string,
+        parafOk: Boolean(paraf?.is_valid && paraf?.paraf_image),
+        parafOleh: paraf
+          ? [paraf.penanda_jabatan, paraf.penanda_nama].filter(Boolean).join(" · ")
+          : null,
       };
     }
   }
@@ -79,9 +103,9 @@ export default async function CekKeaslianPage({
           <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#c9a227]">
             Fakultas Teknik · Universitas Wahid Hasyim
           </p>
-          <h1 className="font-display mt-2 text-3xl">Cek keaslian surat</h1>
+          <h1 className="font-display mt-2 text-3xl">Cek surat keluar</h1>
           <p className="mt-1 text-sm text-white/70">
-            Dua cara: pindai/kode QR, atau unggah PDF untuk bandingkan isi teks.
+            Pastikan surat yang dikeluarkan fakultas sah: paraf WD + TTD Dekan, isi tidak diubah.
           </p>
         </div>
 
@@ -126,7 +150,9 @@ export default async function CekKeaslianPage({
 
             {missing ? (
               <p className="mt-5 rounded-2xl bg-white p-5 text-center text-sm text-rose-700">
-                Kode tidak ditemukan. Surat ini tidak tercatat di fakultas.
+                {masukHint
+                  ? "Kode FT-M untuk surat masuk. Cek keabsahan hanya untuk surat keluar (FT-K). Lacak masuk di /lacak."
+                  : "Kode surat keluar tidak ditemukan. Pastikan memakai FT-K-… dari surat yang sudah diterbitkan."}
               </p>
             ) : null}
 
@@ -134,29 +160,34 @@ export default async function CekKeaslianPage({
               <div className="mt-5 rounded-2xl bg-white p-6">
                 <p
                   className={`text-lg font-bold ${
-                    result.signed && result.intact ? "text-emerald-700" : "text-amber-800"
+                    result.signed && result.intact && result.parafOk
+                      ? "text-emerald-700"
+                      : "text-amber-800"
                   }`}
                 >
-                  {result.signed && result.intact
-                    ? "Surat tercatat & TTD sah"
-                    : result.signed
-                      ? "Tanda tangan tidak cocok"
-                      : "Belum ditandatangani Dekan"}
+                  {result.signed && result.intact && result.parafOk
+                    ? "Surat keluar SAH"
+                    : result.signed && result.intact
+                      ? "TTD Dekan sah · paraf WD belum"
+                      : result.signed
+                        ? "Tanda tangan tidak cocok"
+                        : "Belum ditandatangani Dekan"}
                 </p>
                 <p className="mt-2 font-medium">{result.perihal}</p>
                 <p className="text-sm text-stone-500">
                   {result.nomor} · {statusPublicLabel(result.status)}
                 </p>
-                {result.penanda ? (
-                  <p className="mt-3 text-sm">
-                    Ditandatangani {result.penanda}
+                <ul className="mt-3 space-y-1 text-sm">
+                  <li className={result.parafOk ? "text-emerald-800" : "text-amber-800"}>
+                    {result.parafOk ? "✓" : "○"} Paraf WD
+                    {result.parafOleh ? ` — ${result.parafOleh}` : ""}
+                  </li>
+                  <li className={result.signed && result.intact ? "text-emerald-800" : "text-amber-800"}>
+                    {result.signed && result.intact ? "✓" : "○"} TTD Dekan
+                    {result.penanda ? ` — ${result.penanda}` : ""}
                     {result.waktu ? ` · ${new Date(result.waktu).toLocaleString("id-ID")}` : ""}
-                  </p>
-                ) : (
-                  <p className="mt-3 text-sm text-stone-600">
-                    Surat tercatat, tetapi belum ada tanda tangan digital Dekan.
-                  </p>
-                )}
+                  </li>
+                </ul>
                 <div className="mt-4 flex flex-wrap gap-3 text-sm font-semibold">
                   {result.token && result.intact ? (
                     <Link href={`/verifikasi/${result.token}`} className="text-teal-800 underline">

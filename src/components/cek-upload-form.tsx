@@ -35,14 +35,13 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
     <div className="space-y-4">
       <form action={onSubmit} className="space-y-3 rounded-2xl bg-white p-5 shadow-xl">
         <p className="text-sm text-stone-600">
-          Unggah PDF bertanda (hasil unduhan setelah TTD). Sistem mencari surat lewat hash berkas / nomor
-          di PDF, atau kode <span className="font-mono">FT-K-…</span> / token QR bila diisi. Surat keluar
-          tidak perlu lewat surat masuk.
+          Khusus <b>surat keluar</b> yang diterbitkan fakultas. Unggah PDF bertanda untuk memastikan
+          ada <b>paraf WD</b> dan <b>TTD Dekan</b>, serta isi tidak diubah.
         </p>
         <input
           name="kode"
           defaultValue={defaultKode}
-          placeholder="Kode pelacakan FT-K-… / FT-M-… (opsional)"
+          placeholder="Kode FT-K-… (opsional)"
           className="h-11 w-full rounded-xl border border-stone-200 px-3 text-sm uppercase outline-none"
         />
         <input
@@ -59,7 +58,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
           className="block w-full text-sm"
         />
         <SubmitButton pendingLabel="Memeriksa…" disabled={pending}>
-          Cek keaslian berkas
+          Cek keabsahan surat keluar
         </SubmitButton>
       </form>
 
@@ -69,7 +68,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
         <div className="rounded-2xl bg-white p-6 shadow-xl">
           {!hasil.found ? (
             <p className="font-semibold text-rose-700">
-              {hasil.pesan ?? "Surat tidak ditemukan dari berkas/kode/token."}
+              {hasil.pesan ?? "Surat keluar tidak ditemukan."}
             </p>
           ) : (
             <>
@@ -78,17 +77,23 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
               </p>
               <p className="mt-1 text-sm text-stone-600">{hasil.integritas.deskripsi}</p>
               <p className="mt-3 font-medium">{hasil.perihal}</p>
-              <p className="text-sm text-stone-500">{hasil.nomor}</p>
-              {hasil.penanda ? (
-                <p className="mt-2 text-sm">
-                  Ditandatangani {hasil.penanda}
+              <p className="text-sm text-stone-500">
+                {hasil.nomor}
+                {hasil.kodeTracking ? ` · ${hasil.kodeTracking}` : ""}
+              </p>
+
+              <ul className="mt-4 space-y-2 rounded-xl bg-stone-50 p-3 text-sm">
+                <li className={hasil.parafOk ? "text-emerald-800" : "text-amber-800"}>
+                  {hasil.parafOk ? "✓" : "○"} Paraf Wakil Dekan
+                  {hasil.parafOleh ? ` — ${hasil.parafOleh}` : ""}
+                </li>
+                <li className={hasil.signatureOk ? "text-emerald-800" : "text-amber-800"}>
+                  {hasil.signatureOk ? "✓" : "○"} Tanda tangan Dekan
+                  {hasil.penanda ? ` — ${hasil.penanda}` : ""}
                   {hasil.waktu ? ` · ${new Date(hasil.waktu).toLocaleString("id-ID")}` : ""}
-                </p>
-              ) : null}
-              <ul className="mt-3 space-y-1 text-xs text-stone-500">
-                <li>Berkas bit-identik: {hasil.integritas.fileCocok ? "ya" : "tidak"}</li>
-                <li>
-                  Teks sama:{" "}
+                </li>
+                <li className="text-xs text-stone-500">
+                  Berkas bit-identik: {hasil.integritas.fileCocok ? "ya" : "tidak"} · Teks sama:{" "}
                   {hasil.integritas.teksCocok === null
                     ? "tidak terukur"
                     : hasil.integritas.teksCocok
@@ -96,6 +101,7 @@ export function CekUploadForm({ defaultKode = "", defaultToken = "" }: { default
                       : "tidak"}
                 </li>
               </ul>
+
               {hasil.token ? (
                 <Link
                   href={`/verifikasi/${hasil.token}`}

@@ -15,10 +15,15 @@ export type HasilCekDokumen = {
   found: boolean;
   perihal?: string;
   nomor?: string;
+  kodeTracking?: string | null;
   token?: string | null;
+  /** TTD Dekan */
   penanda?: string | null;
   waktu?: string | null;
   signatureOk?: boolean;
+  /** Paraf WD */
+  parafOk?: boolean;
+  parafOleh?: string | null;
   pesan?: string;
   integritas: HasilIntegritas;
 };
@@ -27,6 +32,7 @@ type SuratCekRow = {
   id: string;
   perihal: string;
   nomor_surat: string;
+  jenis_surat: string;
   is_signed: boolean;
   file_arsip_checksum: string | null;
   isi_teks_hash: string | null;
@@ -45,7 +51,14 @@ async function loadDeanSignature(admin: ReturnType<typeof createAdminClient>, su
     .limit(1)
     .maybeSingle();
   const row = sig as SuratSignatureRow | null;
-  if (!row) return { sigToken: null as string | null, penanda: null as string | null, waktu: null as string | null, signatureOk: false };
+  if (!row) {
+    return {
+      sigToken: null as string | null,
+      penanda: null as string | null,
+      waktu: null as string | null,
+      signatureOk: false,
+    };
+  }
   let signatureOk = false;
   try {
     signatureOk = row.is_valid && computeSignatureHash(row.payload as SignPayload) === row.hash_sha256;
@@ -58,6 +71,21 @@ async function loadDeanSignature(admin: ReturnType<typeof createAdminClient>, su
     waktu: row.signed_at,
     signatureOk,
   };
+}
+
+async function loadParafWd(admin: ReturnType<typeof createAdminClient>, suratId: string) {
+  const { data: sig } = await admin
+    .from("surat_signature")
+    .select("penanda_nama, penanda_jabatan, is_valid, paraf_image")
+    .eq("surat_id", suratId)
+    .eq("tipe", "paraf")
+    .order("signed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!sig) return { parafOk: false, parafOleh: null as string | null };
+  const ok = Boolean(sig.is_valid && sig.paraf_image);
+  const nama = [sig.penanda_jabatan, sig.penanda_nama].filter(Boolean).join(" · ") || null;
+  return { parafOk: ok, parafOleh: nama };
 }
 
 /** Unggah PDF lalu bandingkan hash berkas + hash teks dengan dokumen saat TTD. */
@@ -111,16 +139,16 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
   let matchedSignedPdf = false;
 
   const suratSelectFull =
-    "id, perihal, nomor_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_checksum, signed_pdf_base64, kode_tracking";
   const suratSelectBasic =
-    "id, perihal, nomor_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_base64, kode_tracking";
+    "id, perihal, nomor_surat, jenis_surat, is_signed, file_arsip_checksum, isi_teks_hash, signed_pdf_base64, kode_tracking";
   const probe = await admin.from("surat").select(suratSelectFull).limit(1);
   const suratCols =
     probe.error && /signed_pdf_checksum|schema cache/i.test(probe.error.message)
       ? suratSelectBasic
       : suratSelectFull;
 
-  // 1) Token QR Dekan
+  // 1) Token QR Dekan — hanya surat keluar
   if (token) {
     const { data: sig } = await admin
       .from("surat_signature")
@@ -142,18 +170,28 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
         .from("surat")
         .select(suratCols)
         .eq("id", row.surat_id)
+        .eq("jenis_surat", "keluar")
         .is("deleted_at", null)
         .maybeSingle();
       surat = (data as unknown as SuratCekRow | null) ?? null;
     }
   }
 
-  // 2) Kode pelacakan (FT-K-… / FT-M-…)
+  // 2) Kode pelacakan surat keluar (FT-K-…)
   if (!surat && kode) {
+    if (kode.startsWith("FT-M-")) {
+      return {
+        found: false,
+        pesan:
+          "Kode FT-M adalah surat masuk. Halaman ini untuk mengecek surat keluar yang sudah diparaf WD dan ditandatangani Dekan. Lacak proses masuk di /lacak.",
+        integritas: emptyIntegritas(uploadedFileHash, uploadedTextHash, textReadable),
+      };
+    }
     const { data } = await admin
       .from("surat")
       .select(suratCols)
       .eq("kode_tracking", kode)
+      .eq("jenis_surat", "keluar")
       .is("deleted_at", null)
       .maybeSingle();
     surat = (data as unknown as SuratCekRow | null) ?? null;
@@ -165,6 +203,7 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       .from("surat")
       .select(suratCols)
       .eq("signed_pdf_checksum", uploadedFileHash)
+      .eq("jenis_surat", "keluar")
       .is("deleted_at", null)
       .maybeSingle();
     if (bySigned) {
@@ -178,12 +217,13 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
       .from("surat")
       .select(suratCols)
       .eq("file_arsip_checksum", uploadedFileHash)
+      .eq("jenis_surat", "keluar")
       .is("deleted_at", null)
       .maybeSingle();
     surat = (byAsli as unknown as SuratCekRow | null) ?? null;
   }
 
-  // 4) Nomor surat dari isi PDF (keluar tanpa isi kode tetap ketemu)
+  // 4) Nomor surat dari isi PDF
   if (!surat && canonicalText) {
     const draft = parseSuratText(canonicalText);
     const nomor = draft.nomorSurat.trim();
@@ -192,12 +232,12 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
         .from("surat")
         .select(suratCols)
         .eq("nomor_surat", nomor)
+        .eq("jenis_surat", "keluar")
         .is("deleted_at", null)
         .order("is_signed", { ascending: false })
         .order("updated_at", { ascending: false })
         .limit(5);
       const candidates = (list as unknown as SuratCekRow[] | null) ?? [];
-      // Utamakan yang sudah ditandatangani; cocokkan hash PDF bertanda bila ada
       for (const c of candidates) {
         if (c.signed_pdf_checksum && c.signed_pdf_checksum === uploadedFileHash) {
           surat = c;
@@ -227,7 +267,15 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     return {
       found: false,
       pesan:
-        "Surat tidak ditemukan. Unggah PDF bertanda dari sistem, atau isi kode pelacakan (FT-K-… / FT-M-…) / token QR. Surat keluar juga punya kode FT-K — tidak harus lewat surat masuk.",
+        "Surat keluar tidak ditemukan. Unggah PDF bertanda (setelah TTD Dekan), atau isi kode FT-K-… / token QR. Fitur ini memastikan surat yang dikeluarkan fakultas sah (paraf WD + TTD Dekan).",
+      integritas: emptyIntegritas(uploadedFileHash, uploadedTextHash, textReadable),
+    };
+  }
+
+  if (surat.jenis_surat !== "keluar") {
+    return {
+      found: false,
+      pesan: "Dokumen ini bukan surat keluar. Pengecekan keaslian hanya untuk surat keluar yang diterbitkan fakultas.",
       integritas: emptyIntegritas(uploadedFileHash, uploadedTextHash, textReadable),
     };
   }
@@ -239,6 +287,8 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     waktu = dean.waktu;
     signatureOk = dean.signatureOk;
   }
+
+  const paraf = await loadParafWd(admin, surat.id);
 
   if (
     !matchedSignedPdf &&
@@ -263,42 +313,66 @@ export async function cekDokumenUploadAction(formData: FormData): Promise<HasilC
     textReadable,
   });
 
+  const base = {
+    found: true as const,
+    perihal: surat.perihal,
+    nomor: surat.nomor_surat,
+    kodeTracking: surat.kode_tracking ?? null,
+    token: sigToken,
+    penanda,
+    waktu,
+    signatureOk,
+    parafOk: paraf.parafOk,
+    parafOleh: paraf.parafOleh,
+  };
+
   // Jika TTD ada tapi hash teks belum tersimpan (data lama), tetap laporkan signature
   if (isSigned && signatureOk && !expectedText && !integritas.fileCocok) {
     return {
-      found: true,
-      perihal: surat.perihal,
-      nomor: surat.nomor_surat,
-      token: sigToken,
-      penanda,
-      waktu,
-      signatureOk,
+      ...base,
       integritas: {
         ...integritas,
         tingkat: "tidak_terbaca",
         label: "TTD sah · hash teks belum ada",
         deskripsi:
-          "Tanda tangan digital valid, tetapi sidik teks belum dicatat (surat lama). Bandingkan dengan unduhan resmi dari QR.",
+          "Tanda tangan Dekan valid, tetapi sidik teks belum dicatat (surat lama). Bandingkan dengan unduhan resmi dari QR.",
       },
     };
   }
 
+  const sah =
+    isSigned &&
+    signatureOk &&
+    paraf.parafOk &&
+    (integritas.tingkat === "identik" || integritas.tingkat === "teks_sah");
+
   return {
-    found: true,
-    perihal: surat.perihal,
-    nomor: surat.nomor_surat,
-    token: sigToken,
-    penanda,
-    waktu,
-    signatureOk,
+    ...base,
     integritas:
       isSigned && !signatureOk
         ? {
             ...integritas,
             tingkat: "teks_berubah",
-            label: "Tanda tangan tidak valid",
+            label: "Tanda tangan Dekan tidak valid",
             deskripsi: "Catatan tanda tangan rusak atau dicabut.",
           }
-        : integritas,
+        : isSigned && signatureOk && !paraf.parafOk
+          ? {
+              ...integritas,
+              tingkat: "belum_ditandatangani",
+              label: "TTD Dekan ada · paraf WD belum",
+              deskripsi: "Surat keluar belum lengkap tanpa paraf Wakil Dekan.",
+            }
+          : sah
+            ? {
+                ...integritas,
+                label: "Surat keluar SAH",
+                deskripsi:
+                  "Paraf WD dan tanda tangan Dekan valid. " +
+                  (integritas.tingkat === "identik"
+                    ? "Berkas sama persis dengan yang diterbitkan."
+                    : "Isi teks sama (berkas mungkin sudah dikompres)."),
+              }
+            : integritas,
   };
 }
