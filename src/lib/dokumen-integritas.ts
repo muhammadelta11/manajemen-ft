@@ -73,8 +73,7 @@ function clamp(n: number, min: number, max: number) {
 
 /**
  * Kemiripan isi (Dice token) setelah canonicalize.
- * Dipakai agar hasil convert/OCR tidak langsung dianggap “isi diubah”
- * selama makna teks masih sangat mirip.
+ * Dipakai agar noise OCR/convert tidak langsung dianggap manipulasi besar.
  */
 export function textSimilarity(a: string, b: string): number {
   const left = a.trim();
@@ -95,8 +94,38 @@ export function textSimilarity(a: string, b: string): number {
   return (2 * inter) / (ta.size + tb.size);
 }
 
-/** Ambang kemiripan untuk menganggap isi masih sama (tahan noise OCR/convert). */
+/** Ambang kemiripan token untuk jalur convert/OCR. */
 export const TEXT_SIMILARITY_OK = 0.84;
+
+/**
+ * Jarak edit terbatas — untuk membedakan ubahan kecil (mis. titik)
+ * dari noise convert yang biasanya banyak perbedaannya.
+ */
+export function boundedEditDistance(a: string, b: string, maxDist = 12): number {
+  if (a === b) return 0;
+  const n = a.length;
+  const m = b.length;
+  if (Math.abs(n - m) > maxDist) return maxDist + 1;
+
+  const prev = new Array<number>(m + 1);
+  const cur = new Array<number>(m + 1);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+
+  for (let i = 1; i <= n; i++) {
+    cur[0] = i;
+    let rowMin = cur[0]!;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= m; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      const v = Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+      cur[j] = v;
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+    for (let j = 0; j <= m; j++) prev[j] = cur[j]!;
+  }
+  return prev[m] ?? maxDist + 1;
+}
 
 export function nilaiIntegritas(input: {
   signed: boolean;
@@ -168,8 +197,24 @@ export function nilaiIntegritas(input: {
   const expectedCanon = (input.expectedCanonical ?? "").trim();
   const uploadedCanon = (input.uploadedCanonical ?? "").trim();
   if (expectedCanon && uploadedCanon) {
+    const dist = boundedEditDistance(expectedCanon, uploadedCanon, 12);
+    // Ubahan kecil (titik, spasi, 1–2 karakter) = terdeteksi sebagai perubahan
+    if (dist >= 1 && dist <= 8) {
+      return {
+        tingkat: "teks_berubah",
+        label: "Tidak sah — ada perubahan teks",
+        deskripsi:
+          "Ditemukan perbedaan kecil pada isi teks dibanding dokumen asli (misalnya penambahan/penghapusan karakter). Berkas tidak dianggap salinan sah.",
+        fileCocok: false,
+        teksCocok: false,
+        teksHash: input.uploadedTextHash,
+        fileHash: input.uploadedFileHash,
+      };
+    }
+
     const sim = textSimilarity(expectedCanon, uploadedCanon);
-    if (sim >= TEXT_SIMILARITY_OK) {
+    // Banyak perbedaan tersebar + token masih mirip → tipikal convert/OCR, bukan suntingan kecil
+    if (dist > 8 && sim >= TEXT_SIMILARITY_OK) {
       return {
         tingkat: "teks_sah",
         label: "Sah — isi sama, bukan berkas murni",
@@ -187,7 +232,7 @@ export function nilaiIntegritas(input: {
     tingkat: "teks_berubah",
     label: "Tidak sah — isi teks berbeda",
     deskripsi:
-      "Isi teks berbeda jauh dari dokumen asli fakultas (bukan sekadar convert ringan). Gunakan PDF asli dari hasil pindai QR.",
+      "Isi teks berbeda dari dokumen asli fakultas. Gunakan PDF asli dari hasil pindai QR.",
     fileCocok: false,
     teksCocok: false,
     teksHash: input.uploadedTextHash,
