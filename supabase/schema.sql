@@ -106,6 +106,8 @@ create table public.surat (
   pemohon_prodi text,
   keperluan text,               -- pengajuan | perizinan | undangan | keterangan | lainnya
   ditujukan_ke text,            -- teks bebas dari pemohon
+  -- Pemohon / TU: surat masuk ini diharapkan berujung surat keluar balasan
+  mengharapkan_balasan boolean not null default false,
   -- Alur berjenjang
   current_holder_id uuid references public.users(id),   -- pihak yang sedang menangani
   assigned_wd_id uuid references public.users(id),        -- WD yang ditunjuk Dekan / pemaraf

@@ -31,6 +31,7 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
       prodi: str(formData.get("prodi"), 80),
       keperluan: str(formData.get("keperluan"), 30),
       ditujukanKe: str(formData.get("ditujukanKe"), 160),
+      mengharapkanBalasan: String(formData.get("mengharapkanBalasan") ?? ""),
     });
   } catch (err) {
     throw new Error(err instanceof Error ? err.message : "Data pengirim tidak valid.");
@@ -83,6 +84,7 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
     pengirim.prodi ? `Prodi ${pengirim.prodi}` : null,
     keperluanLabel(pengirim.keperluan),
     `Ditujukan ke ${pengirim.ditujukanKe}`,
+    pengirim.mengharapkanBalasan ? "Mengharapkan surat balasan" : "Tidak meminta surat balasan",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -105,6 +107,7 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
     pemohon_prodi: pengirim.prodi,
     keperluan: pengirim.keperluan,
     ditujukan_ke: pengirim.ditujukanKe,
+    mengharapkan_balasan: pengirim.mengharapkanBalasan,
     arah_arsip: arahUsulan,
     status: "menunggu_tu",
     current_holder_id: tu.id,
@@ -116,6 +119,10 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
   };
 
   let { data: surat, error } = await admin.from("surat").insert(baris).select("id").single();
+  if (error && /mengharapkan_balasan|schema cache/i.test(error.message)) {
+    const { mengharapkan_balasan: _drop, ...tanpaFlag } = baris;
+    ({ data: surat, error } = await admin.from("surat").insert(tanpaFlag).select("id").single());
+  }
   if (
     error &&
     /pemohon_jenis|pemohon_identitas|pemohon_prodi|keperluan|ditujukan_ke|schema cache/i.test(error.message)
@@ -150,15 +157,21 @@ export async function kirimSuratAplikasiAction(formData: FormData) {
     suratId: surat.id,
     status: "menunggu_tu",
     judul: "Softfile dikirim pemohon lewat aplikasi",
-    keterangan: `${pengirim.nama} · ${pemohonJenisLabel(pengirim.jenis)} · ${kontakRingkas(pengirim.kontak)}. Kode ${kode}.`,
+    keterangan: `${pengirim.nama} · ${pemohonJenisLabel(pengirim.jenis)} · ${kontakRingkas(pengirim.kontak)}${
+      pengirim.mengharapkanBalasan ? " · mengharapkan surat balasan" : ""
+    }. Kode ${kode}.`,
     actorNama: pengirim.nama,
   });
 
   const targets = await userIdsByRoles(["admin_arsip", "super_admin"]);
   await notifyUsers(targets, {
     tipe: "surat_aplikasi",
-    judul: "Softfile baru dari aplikasi",
-    pesan: `${pengirim.nama} (${pemohonJenisLabel(pengirim.jenis)}): ${pengirim.perihal}`,
+    judul: pengirim.mengharapkanBalasan
+      ? "Softfile baru — mengharapkan surat balasan"
+      : "Softfile baru dari aplikasi",
+    pesan: `${pengirim.nama} (${pemohonJenisLabel(pengirim.jenis)} · ${keperluanLabel(pengirim.keperluan)}): ${pengirim.perihal}${
+      pengirim.mengharapkanBalasan ? " — perlu surat balasan." : ""
+    }`,
     linkPath: `/surat/${surat.id}`,
   });
 

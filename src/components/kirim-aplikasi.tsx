@@ -7,7 +7,13 @@ import { kirimSuratAplikasiAction } from "@/app/actions/kirim-publik";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { KEPERLUAN_SURAT, PEMOHON_JENIS, type PemohonJenis } from "@/lib/kirim-meta";
+import {
+  KEPERLUAN_SURAT,
+  PEMOHON_JENIS,
+  keperluanBiasanyaPerluBalasan,
+  type KeperluanSurat,
+  type PemohonJenis,
+} from "@/lib/kirim-meta";
 import { BotGateField } from "@/components/simple-captcha-field";
 import {
   getCachedInstallPrompt,
@@ -32,6 +38,8 @@ export function KirimAplikasi() {
   const [kode, setKode] = useState<string | null>(null);
   const [tersalin, setTersalin] = useState(false);
   const [jenis, setJenis] = useState<PemohonJenis | "">("");
+  const [keperluan, setKeperluan] = useState<KeperluanSurat | "">("");
+  const [mengharapkanBalasan, setMengharapkanBalasan] = useState(false);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -261,8 +269,13 @@ export function KirimAplikasi() {
           id="keperluan"
           name="keperluan"
           required
+          value={keperluan}
+          onChange={(e) => {
+            const next = e.target.value as KeperluanSurat | "";
+            setKeperluan(next);
+            setMengharapkanBalasan(next ? keperluanBiasanyaPerluBalasan(next) : false);
+          }}
           className="h-10 w-full rounded-md border border-stone-300 bg-white px-3 text-sm"
-          defaultValue=""
         >
           <option value="">Pilih…</option>
           {KEPERLUAN_SURAT.map((row) => (
@@ -272,6 +285,24 @@ export function KirimAplikasi() {
           ))}
         </select>
       </div>
+
+      <label className="flex items-start gap-3 rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-3 text-sm text-teal-950">
+        <input
+          type="checkbox"
+          name="mengharapkanBalasan"
+          value="1"
+          checked={mengharapkanBalasan}
+          onChange={(e) => setMengharapkanBalasan(e.target.checked)}
+          className="mt-1"
+        />
+        <span>
+          <strong>Saya mengharapkan surat balasan resmi</strong>
+          <span className="mt-0.5 block text-[13px] leading-snug text-teal-900/80">
+            Centang jika perlu jawaban tertulis (contoh: izin magang, surat keterangan). TU akan melihat
+            tanda ini saat sortir.
+          </span>
+        </span>
+      </label>
 
       <div className="space-y-1.5">
         <Label htmlFor="perihal">Perihal</Label>

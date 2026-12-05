@@ -5,11 +5,11 @@ export const PEMOHON_JENIS = [
 ] as const;
 
 export const KEPERLUAN_SURAT = [
-  { id: "pengajuan", label: "Pengajuan" },
-  { id: "perizinan", label: "Perizinan" },
-  { id: "undangan", label: "Undangan" },
-  { id: "keterangan", label: "Keterangan" },
-  { id: "lainnya", label: "Lainnya" },
+  { id: "pengajuan", label: "Pengajuan", biasanyaPerluBalasan: true },
+  { id: "perizinan", label: "Perizinan (izin magang, cuti, dll.)", biasanyaPerluBalasan: true },
+  { id: "undangan", label: "Undangan", biasanyaPerluBalasan: false },
+  { id: "keterangan", label: "Surat keterangan", biasanyaPerluBalasan: true },
+  { id: "lainnya", label: "Lainnya", biasanyaPerluBalasan: false },
 ] as const;
 
 export type PemohonJenis = (typeof PEMOHON_JENIS)[number]["id"];
@@ -21,6 +21,11 @@ export function pemohonJenisLabel(id: string | null | undefined) {
 
 export function keperluanLabel(id: string | null | undefined) {
   return KEPERLUAN_SURAT.find((row) => row.id === id)?.label ?? "Umum";
+}
+
+/** Keperluan yang biasanya berujung surat keluar balasan (izin magang, keterangan, dll.). */
+export function keperluanBiasanyaPerluBalasan(id: string | null | undefined) {
+  return KEPERLUAN_SURAT.find((row) => row.id === id)?.biasanyaPerluBalasan ?? false;
 }
 
 export function parsePemohonJenis(value: string): PemohonJenis | null {

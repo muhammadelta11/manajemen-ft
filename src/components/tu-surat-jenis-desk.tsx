@@ -16,6 +16,8 @@ export type TuSuratRow = {
   kanal: string | null;
   asal_tujuan: string | null;
   pemohon_nama: string | null;
+  mengharapkan_balasan?: boolean | null;
+  keperluan?: string | null;
 };
 
 const KANAL_SINGKAT: Record<string, string> = {
@@ -213,6 +215,11 @@ export function TuSuratJenisDesk({
                       {s.kode_tracking ?? s.nomor_surat}
                       {s.pemohon_nama ? ` · ${s.pemohon_nama}` : ""}
                     </p>
+                    {isMasuk && s.mengharapkan_balasan ? (
+                      <p className="inline-flex rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-950">
+                        Pengirim mengharapkan surat balasan
+                      </p>
+                    ) : null}
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusTone(s.status)}`}>
                     {statusLabel(s.status)}

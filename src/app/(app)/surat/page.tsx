@@ -102,7 +102,7 @@ async function loadTuJenis(
 ) {
   const admin = createAdminClient();
   const fields =
-    "id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, kanal, asal_tujuan, pemohon_nama, jenis_surat";
+    "id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, kanal, asal_tujuan, pemohon_nama, jenis_surat, mengharapkan_balasan, keperluan";
 
   const { data: ringkas } = await admin
     .from("surat")

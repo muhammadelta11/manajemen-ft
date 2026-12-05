@@ -15,6 +15,7 @@ export type PengirimBersih = {
   prodi: string | null;
   keperluan: KeperluanSurat;
   ditujukanKe: string;
+  mengharapkanBalasan: boolean;
 };
 
 const JUNK = new Set([
@@ -57,11 +58,18 @@ export function bersihkanPengirim(input: {
   prodi: string;
   keperluan: string;
   ditujukanKe: string;
+  mengharapkanBalasan?: boolean | string;
 }): PengirimBersih {
   const jenis = parsePemohonJenis(input.jenis);
   const keperluan = parseKeperluan(input.keperluan);
   if (!jenis) throw new Error("Pilih asal pengirim: mahasiswa, dosen/tendik, atau orang luar.");
   if (!keperluan) throw new Error("Pilih jenis keperluan surat.");
+
+  const rawBalasan = input.mengharapkanBalasan;
+  const mengharapkanBalasan =
+    typeof rawBalasan === "boolean"
+      ? rawBalasan
+      : rawBalasan === "1" || rawBalasan === "on" || rawBalasan === "true";
 
   const nama = rapikan(input.nama, 80);
   const perihal = rapikan(input.perihal, 200);
@@ -93,7 +101,18 @@ export function bersihkanPengirim(input: {
     assertTeksWajar(asal, "Instansi", { min: 3, instansi: true });
   }
 
-  return { nama, kontak, asal, perihal, jenis, identitas, prodi, keperluan, ditujukanKe };
+  return {
+    nama,
+    kontak,
+    asal,
+    perihal,
+    jenis,
+    identitas,
+    prodi,
+    keperluan,
+    ditujukanKe,
+    mengharapkanBalasan,
+  };
 }
 
 function rapikan(value: string, max: number) {

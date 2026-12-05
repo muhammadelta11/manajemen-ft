@@ -262,8 +262,21 @@ export default async function SuratDetailPage({
           {surat.is_signed ? (
             <Badge className="bg-emerald-100 text-emerald-900">Bertanda tangan digital</Badge>
           ) : null}
+          {isMasuk && Boolean((surat as { mengharapkan_balasan?: boolean | null }).mengharapkan_balasan) ? (
+            <Badge className="bg-amber-100 text-amber-950">Mengharapkan surat balasan</Badge>
+          ) : null}
         </div>
       </div>
+
+      {isMasuk && Boolean((surat as { mengharapkan_balasan?: boolean | null }).mengharapkan_balasan) ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <p className="font-semibold">Pengirim mengharapkan surat balasan resmi</p>
+          <p className="mt-1 text-[13px] leading-snug text-amber-900/90">
+            Contoh: izin magang, surat keterangan, atau pengajuan yang butuh jawaban tertulis. Setelah
+            disposisi pimpinan, TU membuat surat keluar balasan lalu mengirimkannya ke pemohon.
+          </p>
+        </div>
+      ) : null}
 
       {isTU(user) && isMasuk && surat.kode_tracking && surat.kanal === "hardcopy" ? (
         <ResiKodePanel
@@ -301,6 +314,14 @@ export default async function SuratDetailPage({
               }
             />
             <Field label="Keperluan" value={keperluanLabel(surat.keperluan)} />
+            <Field
+              label="Surat balasan"
+              value={
+                Boolean((surat as { mengharapkan_balasan?: boolean | null }).mengharapkan_balasan)
+                  ? "Ya — pengirim mengharapkan surat balasan"
+                  : "Tidak diminta pengirim"
+              }
+            />
             <Field label="Ditujukan ke" value={surat.ditujukan_ke || arahLabel(surat.arah_arsip)} />
           </>
         ) : null}
@@ -369,6 +390,12 @@ export default async function SuratDetailPage({
         <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-5">
           <h2 className="text-lg font-semibold">1. Sortir surat</h2>
           <p className="mt-1 text-sm text-amber-950">{usulan.alasan}</p>
+          {Boolean((surat as { mengharapkan_balasan?: boolean | null }).mengharapkan_balasan) ? (
+            <p className="mt-2 rounded-lg border border-amber-300 bg-white/80 px-3 py-2 text-sm font-medium text-amber-950">
+              Catatan untuk TU: pengirim menandai surat ini <strong>perlu surat balasan</strong> (mis.
+              izin magang). Setelah pejabat memutuskan, siapkan surat keluar balasan.
+            </p>
+          ) : null}
           <p className="mt-2 text-sm text-stone-700">
             Usulan: {usulan.jenis}
             {usulan.arah ? ` · ${arahLabel(usulan.arah)}` : " · tujuan belum terbaca"}
