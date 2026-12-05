@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default function KirimPage() {
   return (
-    <main className="min-h-screen bg-[linear-gradient(160deg,#07151d,#0b2230_55%,#0d9488)] px-4 py-10">
+    <main className="min-h-screen bg-[linear-gradient(160deg,#07151d,#0b2230_55%,#0d9488)] px-4 pb-10 pt-[max(2.5rem,calc(1rem+env(safe-area-inset-top,0px)))]">
       <div className="mx-auto max-w-md">
         <p className="text-center text-[11px] font-semibold uppercase tracking-[0.28em] text-[#c9a227]">
           Fakultas Teknik · Unwahas

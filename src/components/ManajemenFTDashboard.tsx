@@ -32,6 +32,9 @@ import {
   BookOpen,
   Users,
   Archive,
+  Home,
+  ShieldCheck,
+  Radar,
 } from "lucide-react";
 import type { AppRole } from "@/lib/roles";
 import {
@@ -483,6 +486,27 @@ export default function ManajemenFTDashboard({
               </Link>
             );
           })}
+
+          <p className="mft-nav-caption mft-nav-caption-gap">LAYANAN PUBLIK</p>
+          {(
+            [
+              { label: "Beranda publik", href: "/", icon: Home },
+              { label: "Kirim surat", href: "/kirim", icon: Send },
+              { label: "Lacak surat", href: "/lacak", icon: Radar },
+              { label: "Cek keaslian", href: "/cek", icon: ShieldCheck },
+            ] as const
+          ).map(({ label, href, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              prefetch
+              className="mft-nav-item"
+              onClick={() => setMobileOpen(false)}
+            >
+              <Icon size={19} strokeWidth={1.8} />
+              <span>{label}</span>
+            </Link>
+          ))}
         </nav>
 
         <div className="mft-sidebar-bottom">

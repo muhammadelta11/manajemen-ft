@@ -46,7 +46,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.25rem 1.25rem 0;
+  padding: calc(1.25rem + env(safe-area-inset-top, 0px)) 1.25rem 0;
   max-width: 72rem;
   margin: 0 auto;
 }

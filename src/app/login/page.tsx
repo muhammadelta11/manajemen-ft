@@ -17,7 +17,7 @@ export default async function LoginPage({
         style={{ animationDelay: "1.5s" }}
       />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col justify-center gap-10 px-5 py-12 lg:flex-row lg:items-center lg:gap-16 lg:px-10">
+      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col justify-center gap-10 px-5 pb-12 pt-[max(3rem,calc(1rem+env(safe-area-inset-top,0px)))] lg:flex-row lg:items-center lg:gap-16 lg:px-10">
         <div className="animate-fade-up max-w-xl text-white lg:flex-1">
           <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-[#c9a227]">
             Universitas Wahid Hasyim
