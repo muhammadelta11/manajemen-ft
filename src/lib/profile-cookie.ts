@@ -1,6 +1,6 @@
 import type { SessionUser } from "@/lib/rbac";
 import type { AppRole } from "@/lib/roles";
-import { pimpinanSessionExpired } from "@/lib/session-policy";
+import { PROFILE_COOKIE_MAX_AGE_SEC } from "@/lib/session-policy";
 
 export const PROFILE_COOKIE = "mft_profile";
 
@@ -101,9 +101,7 @@ export async function decodeProfile(raw: string | undefined): Promise<SessionUse
     const sig = raw.slice(dot + 1);
     if (!body || !sig) return null;
     if (!(await hmacVerify(body, sig))) return null;
-    const user = parseUser(JSON.parse(fromBase64Url(body)) as SessionUser);
-    if (!user || pimpinanSessionExpired(user)) return null;
-    return user;
+    return parseUser(JSON.parse(fromBase64Url(body)) as SessionUser);
   } catch {
     return null;
   }
@@ -112,19 +110,12 @@ export async function decodeProfile(raw: string | undefined): Promise<SessionUse
 export async function setProfileCookie(user: SessionUser) {
   const { cookies } = await import("next/headers");
   const store = await cookies();
-  const maxAge =
-    user.role === "pimpinan"
-      ? Math.max(
-          60,
-          Math.floor(((user.loginAt ?? Date.now()) + 30 * 60 * 1000 - Date.now()) / 1000),
-        )
-      : 60 * 60 * 24 * 7;
   store.set(PROFILE_COOKIE, await encodeProfile(user), {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge,
+    maxAge: PROFILE_COOKIE_MAX_AGE_SEC,
   });
 }
 

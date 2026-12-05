@@ -6,7 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import type { UserRow } from "@/lib/types";
 import type { AppRole } from "@/lib/roles";
 import { decodeProfile, PROFILE_COOKIE, setProfileCookie } from "@/lib/profile-cookie";
-import { pimpinanSessionExpired } from "@/lib/session-policy";
 
 function toSessionUser(p: UserRow): SessionUser {
   return {
@@ -23,6 +22,7 @@ function toSessionUser(p: UserRow): SessionUser {
 /**
  * Fast path: cookie profil bertanda tangan + JWT lokal (getSession).
  * Tidak memanggil Auth API / tabel users kecuali cookie hilang.
+ * Umur sesi mengikuti Supabase (refresh di proxy), seperti companyprofile.
  */
 export const requireUser = cache(async (): Promise<SessionUser> => {
   const jar = await cookies();
@@ -34,10 +34,6 @@ export const requireUser = cache(async (): Promise<SessionUser> => {
   } = await supabase.auth.getSession();
 
   if (cached && session?.user?.id === cached.id) {
-    if (pimpinanSessionExpired(cached)) {
-      // Jangan mutate cookies di RSC — bersihkan lewat Route Handler.
-      redirect("/api/auth/sesi-habis");
-    }
     return cached;
   }
 
@@ -58,11 +54,6 @@ export const requireUser = cache(async (): Promise<SessionUser> => {
 
   if (error || !profile || !(profile as UserRow).is_active) {
     redirect("/login");
-  }
-
-  // Cookie pimpinan hilang/kedaluwarsa tidak boleh diperpanjang diam-diam.
-  if ((profile as UserRow).role === "pimpinan") {
-    redirect("/api/auth/sesi-habis");
   }
 
   const sessionUser = toSessionUser(profile as UserRow);
