@@ -7,7 +7,7 @@ import { isDekan, isTU, isWakilDekan } from "@/lib/rbac";
 import { arahLabel, parseArah } from "@/lib/arsip-rak";
 import { readStoredFile, storeFile } from "@/lib/storage";
 import { PDFDocument } from "pdf-lib";
-import { notifyUser, notifyUsers } from "@/lib/notifications";
+import { notifyUser, notifyUsers, resolveTaskNotifications } from "@/lib/notifications";
 import { uniqueIds, userIdsByRoles } from "@/lib/notify-targets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateKodeTracking, logTracking } from "@/lib/tracking";
@@ -389,6 +389,11 @@ export async function disposisiDekanAction(formData: FormData) {
       pesan: `${surat.nomor_surat} — ${surat.perihal}`,
       linkPath: `/surat/${suratId}`,
     }),
+    resolveTaskNotifications({
+      userId: user.id,
+      suratId,
+      tipes: ["surat_menunggu_dekan"],
+    }),
   ]);
 
   refreshAll(suratId);
@@ -461,6 +466,12 @@ export async function tindakLanjutWdAction(formData: FormData) {
     judul: "Instruksi WD untuk TU",
     pesan: `${surat.nomor_surat}: ${catatan.slice(0, 180)}`,
     linkPath: `/surat/${suratId}`,
+  });
+
+  await resolveTaskNotifications({
+    userId: user.id,
+    suratId,
+    tipes: ["disposisi_baru"],
   });
 
   refreshAll(suratId);
@@ -628,16 +639,31 @@ export async function parafWdAction(formData: FormData) {
     detail: { nomor: surat.nomor_surat },
   });
 
-  const targets = uniqueIds(
-    dekan ? [dekan.id] : [],
+  // Sticky hanya untuk Dekan; pantau lain pakai tipe info (boleh ditandai dibaca)
+  if (dekan && dekan.id !== user.id) {
+    await notifyUser({
+      userId: dekan.id,
+      tipe: "surat_pengesahan",
+      judul: "Surat keluar menunggu pengesahan Dekan",
+      pesan: `${surat.nomor_surat} — ${surat.perihal}`,
+      linkPath: `/surat/${suratId}`,
+    });
+  }
+  const pantau = uniqueIds(
     [surat.created_by],
-    await userIdsByRoles(["super_admin"], user.id),
-  ).filter((id) => id !== user.id);
-  await notifyUsers(targets, {
-    tipe: "surat_pengesahan",
-    judul: "Surat keluar menunggu pengesahan Dekan",
+    await userIdsByRoles(["super_admin", "admin_arsip"], user.id),
+  ).filter((id) => id !== user.id && id !== dekan?.id);
+  await notifyUsers(pantau, {
+    tipe: "alur_surat",
+    judul: "Surat diparaf WD — menunggu Dekan",
     pesan: `${surat.nomor_surat} — ${surat.perihal}`,
     linkPath: `/surat/${suratId}`,
+  });
+
+  await resolveTaskNotifications({
+    userId: user.id,
+    suratId,
+    tipes: ["verifikasi_surat"],
   });
 
   refreshAll(suratId);
@@ -677,6 +703,12 @@ export async function kembalikanRevisiAction(formData: FormData) {
     judul: "Surat keluar perlu revisi",
     pesan: `${surat.nomor_surat}: ${catatan.slice(0, 160)}`,
     linkPath: `/surat/${suratId}`,
+  });
+
+  await resolveTaskNotifications({
+    userId: user.id,
+    suratId,
+    tipes: ["verifikasi_surat"],
   });
 
   refreshAll(suratId);
@@ -853,6 +885,12 @@ export async function sahkanDekanAction(formData: FormData) {
     judul: "Surat keluar telah disahkan Dekan",
     pesan: `${surat.nomor_surat} — ${surat.perihal}`,
     linkPath: `/surat/${suratId}`,
+  });
+
+  await resolveTaskNotifications({
+    userId: user.id,
+    suratId,
+    tipes: ["surat_pengesahan"],
   });
 
   refreshAll(suratId);

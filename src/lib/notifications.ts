@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWebPushToUser, sendWebPushToUsers } from "@/lib/push";
+import { STICKY_NOTIFICATION_TYPES } from "@/lib/task-notifications";
 
 export async function notifyUser(input: {
   userId: string;
@@ -54,4 +55,46 @@ export async function notifyUsers(
   } catch {
     /* jangan gagalkan aksi utama */
   }
+}
+
+/** Tandai dibaca semua notifikasi biasa; penugasan sticky tetap belum dibaca. */
+export async function markNonStickyNotificationsRead(userId: string) {
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .from("notifications")
+    .select("id, tipe")
+    .eq("user_id", userId)
+    .is("read_at", null);
+
+  const ids = (rows ?? [])
+    .filter((r) => !(STICKY_NOTIFICATION_TYPES as readonly string[]).includes(String(r.tipe)))
+    .map((r) => r.id as string);
+  if (!ids.length) return;
+
+  await admin
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .in("id", ids);
+}
+
+/**
+ * Setelah WD/Dekan menyelesaikan aksi, hapus status “belum dibaca”
+ * pada notifikasi penugasan untuk surat itu.
+ */
+export async function resolveTaskNotifications(input: {
+  userId: string;
+  suratId: string;
+  tipes?: readonly string[];
+}) {
+  const admin = createAdminClient();
+  const tipes = input.tipes ?? STICKY_NOTIFICATION_TYPES;
+  const link = `/surat/${input.suratId}`;
+
+  await admin
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("user_id", input.userId)
+    .eq("link_path", link)
+    .in("tipe", [...tipes])
+    .is("read_at", null);
 }

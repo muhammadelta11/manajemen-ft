@@ -36,7 +36,9 @@ import { keperluanLabel, pemohonJenisLabel } from "@/lib/kirim-meta";
 import { DEFAULT_PARAF_LAYOUT, parseQrLayout } from "@/lib/dokumen-integritas";
 import type { SignPayload } from "@/lib/sign";
 import { ResiKodePanel } from "@/components/resi-kode-panel";
+import { DistribusiSuratPanel } from "@/components/distribusi-surat-panel";
 import type { SuratSignatureRow, SuratTrackingRow } from "@/lib/types";
+import { headers } from "next/headers";
 
 export const instant = false;
 
@@ -97,6 +99,22 @@ export default async function SuratDetailPage({
   const status = surat.status as SuratStatus;
   const isMasuk = surat.jenis_surat === "masuk";
   const kategoriNama = (surat.kategori as { nama?: string } | null)?.nama ?? null;
+
+  const ttdToken = ((signatures as SuratSignatureRow[] | null) ?? []).find(
+    (s) => s.tipe === "tanda_tangan" && s.token,
+  )?.token;
+  let verifyUrl: string | null = null;
+  if (ttdToken) {
+    const env = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+    if (env) {
+      verifyUrl = `${env}/verifikasi/${ttdToken}`;
+    } else {
+      const h = await headers();
+      const host = h.get("x-forwarded-host") || h.get("host");
+      const proto = h.get("x-forwarded-proto") || (host?.includes("localhost") ? "http" : "https");
+      verifyUrl = host ? `${proto}://${host}/verifikasi/${ttdToken}` : `/verifikasi/${ttdToken}`;
+    }
+  }
   const usulan = usulkanSortir({
     perihal: surat.perihal,
     ringkasan: `${surat.ringkasan ?? ""} ${surat.ditujukan_ke ?? ""}`,
@@ -404,8 +422,16 @@ export default async function SuratDetailPage({
         </section>
       ) : null}
 
-      {/* Dokumen bertanda tangan */}
-      {surat.is_signed ? (
+      {/* Dokumen bertanda — distribusi praktis untuk TU saat terbit */}
+      {surat.is_signed && status === "terbit" && isTU(user) ? (
+        <DistribusiSuratPanel
+          suratId={surat.id}
+          nomor={surat.nomor_surat}
+          perihal={surat.perihal}
+          tujuan={surat.asal_tujuan ?? ""}
+          verifyUrl={verifyUrl}
+        />
+      ) : surat.is_signed ? (
         <section className="rounded-xl border border-emerald-800/20 bg-emerald-50/60 p-5">
           <h2 className="text-lg font-bold text-emerald-900">Dokumen final</h2>
           <p className="mt-1 text-sm text-emerald-900/80">
@@ -848,33 +874,7 @@ function ActionPanel({
     );
   }
 
-  if (!isMasuk && status === "terbit" && tu) {
-    return (
-      <section className={panel}>
-        <h2 className="text-xl font-bold">Kirim surat & arsipkan</h2>
-        <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-sm text-stone-700">
-          <li>
-            Unduh <strong>PDF bertanda</strong> (paraf WD + TTD/QR Dekan) dari kotak hijau di atas.
-          </li>
-          <li>Kirim file itu ke tujuan (email, WhatsApp, atau cetak lalu serahkan).</li>
-          <li>Setelah dikirim, tekan tombol di bawah untuk menandai arsip permanen.</li>
-        </ol>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <a
-            href={`/api/surat/${suratId}/signed`}
-            className="inline-flex h-10 items-center rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white"
-          >
-            Unduh PDF bertanda
-          </a>
-          <form action={terbitkanAction}>
-            {hidden}
-            <SubmitButton pendingLabel="Mengarsipkan…">Terbitkan & arsipkan</SubmitButton>
-          </form>
-        </div>
-      </section>
-    );
-  }
-
+  // Panel distribusi TU untuk status terbit ada di DistribusiSuratPanel (atas).
   return null;
 }
 

@@ -64,20 +64,15 @@ export default async function ArsipDetailPage({
 
       {perluDistribusi ? (
         <section className="rounded-2xl border border-teal-200 bg-teal-50/80 p-4 sm:p-5">
-          <h2 className="text-base font-bold text-teal-950">Cara kirim setelah TTD Dekan</h2>
-          <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-sm text-teal-950/90">
-            <li>Unduh PDF bertanda di bawah (atau dari tombol unduh).</li>
-            <li>Kirim file itu ke tujuan (email, WA, atau cetak &amp; serahkan).</li>
-            <li>
-              Buka detail surat aktif → tekan <strong>Terbitkan &amp; arsipkan</strong> agar status
-              jadi arsip permanen.
-            </li>
-          </ol>
+          <h2 className="text-base font-bold text-teal-950">Siap dikirim</h2>
+          <p className="mt-1 text-sm text-teal-950/90">
+            Buka halaman surat untuk unduh PDF, bagikan lewat WhatsApp/email, lalu arsipkan.
+          </p>
           <Link
             href={`/surat/${surat.id}`}
             className="mt-3 inline-flex h-10 items-center rounded-xl bg-teal-800 px-4 text-sm font-semibold text-white"
           >
-            Buka untuk distribusi / arsipkan
+            Kirim / distribusi sekarang
           </Link>
         </section>
       ) : null}
