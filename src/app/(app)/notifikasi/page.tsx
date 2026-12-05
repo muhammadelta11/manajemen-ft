@@ -6,7 +6,10 @@ import { PageHeader } from "@/components/page-header";
 import { PushEnableCard } from "@/components/push-enable";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { markNonStickyNotificationsRead } from "@/lib/notifications";
+import {
+  markNonStickyNotificationsRead,
+  purgeResolvedStickyNotifications,
+} from "@/lib/notifications";
 import { isStickyNotificationType } from "@/lib/task-notifications";
 
 export const instant = false;
@@ -37,15 +40,17 @@ export default async function NotifikasiPage() {
   const user = await requireUser();
   const admin = createAdminClient();
 
+  // Hapus sisa tugas sticky yang sudah selesai (paraf/TTD lama hanya ditandai dibaca)
+  await purgeResolvedStickyNotifications(user.id);
+  // Hanya tandai dibaca notifikasi biasa — penugasan WD/Dekan tetap menyala
+  await markNonStickyNotificationsRead(user.id);
+
   const { data: items } = await admin
     .from("notifications")
     .select("id, tipe, judul, pesan, link_path, created_at, read_at")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(50);
-
-  // Hanya tandai dibaca notifikasi biasa — penugasan WD/Dekan tetap menyala
-  await markNonStickyNotificationsRead(user.id);
 
   let tugas: TugasRow[] = [];
   if (isDekan(user)) {
@@ -69,7 +74,13 @@ export default async function NotifikasiPage() {
     tugas = (data ?? []) as TugasRow[];
   }
 
-  const stickyUnread = (items ?? []).filter(
+  // Jangan tampilkan tugas sticky yang sudah selesai (jika masih ada sisa)
+  const visible = (items ?? []).filter((item) => {
+    if (!isStickyNotificationType(String(item.tipe))) return true;
+    return !item.read_at;
+  });
+
+  const stickyUnread = visible.filter(
     (item) => !item.read_at && isStickyNotificationType(String(item.tipe)),
   ).length;
 
@@ -118,13 +129,13 @@ export default async function NotifikasiPage() {
         <PushEnableCard compact />
       </div>
 
-      {(items ?? []).length === 0 ? (
+      {visible.length === 0 ? (
         <p className="rounded-2xl border border-dashed border-[var(--line)] px-4 py-12 text-center text-sm text-[var(--muted)]">
           Belum ada notifikasi.
         </p>
       ) : (
         <ul className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white">
-          {(items ?? []).map((item) => {
+          {visible.map((item) => {
             const sticky = isStickyNotificationType(String(item.tipe));
             const belum = !item.read_at;
             const isi = (

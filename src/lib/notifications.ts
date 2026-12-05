@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWebPushToUser, sendWebPushToUsers } from "@/lib/push";
-import { STICKY_NOTIFICATION_TYPES } from "@/lib/task-notifications";
+import { STICKY_NOTIFICATION_TYPES, suratIdFromLinkPath } from "@/lib/task-notifications";
 
 export async function notifyUser(input: {
   userId: string;
@@ -78,8 +78,8 @@ export async function markNonStickyNotificationsRead(userId: string) {
 }
 
 /**
- * Setelah WD/Dekan menyelesaikan aksi, hapus status “belum dibaca”
- * pada notifikasi penugasan untuk surat itu.
+ * Setelah WD paraf / Dekan TTD (atau aksi tugas lain), hapus notifikasi penugasan
+ * untuk surat itu agar list tidak menumpuk.
  */
 export async function resolveTaskNotifications(input: {
   userId: string;
@@ -90,11 +90,31 @@ export async function resolveTaskNotifications(input: {
   const tipes = input.tipes ?? STICKY_NOTIFICATION_TYPES;
   const link = `/surat/${input.suratId}`;
 
+  const { data: rows } = await admin
+    .from("notifications")
+    .select("id, link_path, tipe")
+    .eq("user_id", input.userId)
+    .in("tipe", [...tipes]);
+
+  const ids = (rows ?? [])
+    .filter((row) => {
+      const path = String(row.link_path ?? "");
+      return path === link || path.startsWith(`${link}?`) || suratIdFromLinkPath(path) === input.suratId;
+    })
+    .map((row) => row.id as string);
+
+  if (!ids.length) return;
+
+  await admin.from("notifications").delete().in("id", ids);
+}
+
+/** Bersihkan sisa tugas sticky yang sudah selesai (read_at terisi) dari list. */
+export async function purgeResolvedStickyNotifications(userId: string) {
+  const admin = createAdminClient();
   await admin
     .from("notifications")
-    .update({ read_at: new Date().toISOString() })
-    .eq("user_id", input.userId)
-    .eq("link_path", link)
-    .in("tipe", [...tipes])
-    .is("read_at", null);
+    .delete()
+    .eq("user_id", userId)
+    .in("tipe", [...STICKY_NOTIFICATION_TYPES])
+    .not("read_at", "is", null);
 }
