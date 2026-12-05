@@ -181,3 +181,79 @@ select:focus-visible {
 .cek-result-in {
   animation: cek-result-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* PWA install — global (login, publik, pejabat) */
+.mft-pwa-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #0b1f2a;
+  color: #e8eef4;
+  box-shadow: 0 14px 36px rgba(5, 20, 36, 0.35);
+}
+body:has(.mft-bottom-nav) .mft-pwa-banner {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+.mft-pwa-banner-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mft-pwa-banner-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.mft-pwa-banner-copy span {
+  font-size: 11px;
+  color: #9db1c6;
+  line-height: 1.35;
+}
+.mft-pwa-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.mft-pwa-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: #0d9488;
+  color: #fff;
+  font: 600 12px "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+}
+.mft-pwa-dismiss {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c5d3e0;
+  cursor: pointer;
+}
+@media (min-width: 901px) {
+  .mft-pwa-banner {
+    left: auto;
+    right: 24px;
+    bottom: 24px;
+    width: min(380px, calc(100vw - 48px));
+  }
+  body:has(.mft-bottom-nav) .mft-pwa-banner {
+    bottom: 24px;
+  }
+}

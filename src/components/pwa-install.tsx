@@ -19,6 +19,10 @@ function isStandalone() {
   );
 }
 
+function isMobileUa() {
+  return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+}
+
 export function PwaRegister() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
@@ -53,11 +57,11 @@ export function PwaRegister() {
   return null;
 }
 
-/** Banner rekomendasi pasang aplikasi (Chrome/Edge Android & desktop). */
+/** Banner rekomendasi pasang aplikasi — login, publik, dan area pejabat. */
 export function PwaInstallBanner() {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
-  const [iosHint, setIosHint] = useState(false);
+  const [hint, setHint] = useState<"ios" | "android" | null>(null);
 
   useEffect(() => {
     if (isStandalone()) return;
@@ -65,30 +69,42 @@ export function PwaInstallBanner() {
 
     const ua = navigator.userAgent;
     const isIos = /iphone|ipad|ipod/i.test(ua);
+    const isAndroid = /android/i.test(ua);
     const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
 
     const onBip = (e: Event) => {
       e.preventDefault();
       setDeferred(e as BeforeInstallPromptEvent);
+      setHint(null);
       setVisible(true);
     };
     window.addEventListener("beforeinstallprompt", onBip);
 
+    // Di HP: tampilkan rekomendasi meski browser belum fire beforeinstallprompt
+    // (login/publik sering belum memenuhi kriteria install Chrome).
+    let timer: number | undefined;
     if (isIos && isSafari) {
-      const t = window.setTimeout(() => setIosHint(true), 1800);
-      return () => {
-        window.removeEventListener("beforeinstallprompt", onBip);
-        window.clearTimeout(t);
-      };
+      timer = window.setTimeout(() => {
+        setHint("ios");
+        setVisible(true);
+      }, 1200);
+    } else if (isAndroid || isMobileUa()) {
+      timer = window.setTimeout(() => {
+        setHint(isAndroid ? "android" : "android");
+        setVisible(true);
+      }, 1400);
     }
 
-    return () => window.removeEventListener("beforeinstallprompt", onBip);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBip);
+      if (timer) window.clearTimeout(timer);
+    };
   }, []);
 
   function dismiss() {
     sessionStorage.setItem(DISMISS_KEY, "1");
     setVisible(false);
-    setIosHint(false);
+    setHint(null);
     setDeferred(null);
   }
 
@@ -99,21 +115,19 @@ export function PwaInstallBanner() {
     dismiss();
   }
 
-  if (!visible && !iosHint) return null;
+  if (!visible) return null;
+
+  const copy = deferred
+    ? "Pasang ke perangkat agar dibuka lebih cepat, tanpa bilah browser."
+    : hint === "ios"
+      ? "Di Safari: Share → Add to Home Screen untuk akses cepat seperti aplikasi."
+      : "Di Chrome: menu ⋮ → Install app / Tambahkan ke layar utama.";
 
   return (
-    <div
-      className="mft-pwa-banner"
-      role="dialog"
-      aria-label="Pasang aplikasi Manajemen FT"
-    >
+    <div className="mft-pwa-banner" role="dialog" aria-label="Pasang aplikasi Manajemen FT">
       <div className="mft-pwa-banner-copy">
         <strong>Pasang Manajemen FT</strong>
-        <span>
-          {iosHint
-            ? "Di Safari: Share → Add to Home Screen untuk akses cepat seperti aplikasi."
-            : "Pasang ke perangkat agar dibuka lebih cepat, tanpa bilah browser."}
-        </span>
+        <span>{copy}</span>
       </div>
       <div className="mft-pwa-banner-actions">
         {deferred ? (
