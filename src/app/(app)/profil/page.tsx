@@ -7,6 +7,7 @@ import { PushEnableCard } from "@/components/push-enable";
 import { PasskeyRegister } from "@/components/passkey-panel";
 import { ParafPad } from "@/components/paraf-pad";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hasPasskeyReauth } from "@/lib/webauthn";
 
 export const instant = false;
 
@@ -37,6 +38,7 @@ export default async function ProfilPage({
 
   const mintaParaf = butuh === "paraf" && showParaf;
   const kembaliKe = kembali?.startsWith("/") ? kembali : null;
+  const passkeyUnlocked = showPasskey ? await hasPasskeyReauth(user.id) : false;
 
   return (
     <div className="space-y-6">
@@ -98,6 +100,7 @@ export default async function ProfilPage({
           <h2 className="text-lg font-semibold">Passkey tanda tangan</h2>
           <div className="mt-3">
             <PasskeyRegister
+              initiallyUnlocked={passkeyUnlocked}
               devices={(creds ?? []).map((c) => ({
                 id: c.id as string,
                 name: (c.device_name as string | null) ?? "Perangkat",

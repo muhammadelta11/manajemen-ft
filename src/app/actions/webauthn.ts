@@ -13,7 +13,7 @@ import { requireUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
-  consumePasskeyReauth,
+  clearPasskeyReauth,
   hasPasskeyReauth,
   markPasskeyReauth,
   saveChallenge,
@@ -53,11 +53,43 @@ async function assertAccountPassword(email: string, password: string) {
   }
 }
 
-export async function beginPasskeyRegisterAction(password: string) {
+/** Buka kunci kelola passkey dengan kata sandi akun (berlaku ~5 menit). */
+export async function unlockPasskeySettingsAction(password: string) {
+  const user = await requireUser();
+  if (!canEnroll(user.role)) {
+    throw new Error("Hanya pejabat yang dapat mengelola passkey.");
+  }
+  await assertAccountPassword(user.email, password);
+  await markPasskeyReauth(user.id);
+  await writeAudit({
+    actorId: user.id,
+    aksi: "passkey_buka_kunci",
+    entitas: "webauthn",
+  });
+  return { ok: true as const, expiresInSec: 300 };
+}
+
+/** Kunci kembali akses membuat/hapus passkey. */
+export async function lockPasskeySettingsAction() {
+  const user = await requireUser();
+  await clearPasskeyReauth();
+  await writeAudit({
+    actorId: user.id,
+    aksi: "passkey_kunci",
+    entitas: "webauthn",
+  });
+  return { ok: true as const };
+}
+
+export async function beginPasskeyRegisterAction() {
   const user = await requireUser();
   if (!canEnroll(user.role)) throw new Error("Hanya pejabat yang dapat mendaftarkan passkey.");
 
-  await assertAccountPassword(user.email, password);
+  if (!(await hasPasskeyReauth(user.id))) {
+    throw new Error(
+      "Akses membuat passkey terkunci. Masukkan kata sandi akun pejabat untuk membuka kunci.",
+    );
+  }
 
   const admin = createAdminClient();
   const { count } = await admin
@@ -93,7 +125,6 @@ export async function beginPasskeyRegisterAction(password: string) {
     })),
   });
 
-  await markPasskeyReauth(user.id);
   await saveChallenge("reg", options.challenge);
   return options;
 }
@@ -136,9 +167,6 @@ export async function finishPasskeyRegisterAction(
   });
   if (error) throw new Error(error.message);
 
-  // Habiskan tanda reauth setelah berhasil — cegah daftar kedua tanpa sandi
-  await consumePasskeyReauth(user.id);
-
   await writeAudit({
     actorId: user.id,
     aksi: "passkey_daftar",
@@ -156,12 +184,16 @@ export async function finishPasskeyRegisterAction(
   revalidatePath("/profil");
 }
 
-/** Hapus passkey terdaftar — wajib kata sandi akun. */
-export async function deletePasskeyAction(credentialRowId: string, password: string) {
+/** Hapus passkey terdaftar — panel kelola harus sudah dibuka kunci. */
+export async function deletePasskeyAction(credentialRowId: string) {
   const user = await requireUser();
   if (!canEnroll(user.role)) throw new Error("Tidak diizinkan.");
 
-  await assertAccountPassword(user.email, password);
+  if (!(await hasPasskeyReauth(user.id))) {
+    throw new Error(
+      "Akses kelola passkey terkunci. Masukkan kata sandi akun pejabat untuk membuka kunci.",
+    );
+  }
 
   const id = credentialRowId.trim();
   if (!id) throw new Error("Passkey tidak ditemukan.");

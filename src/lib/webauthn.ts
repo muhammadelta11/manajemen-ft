@@ -101,3 +101,8 @@ export async function hasPasskeyReauth(userId: string): Promise<boolean> {
   const exp = Number(raw.slice(dot + 1));
   return Number.isFinite(exp) && Date.now() <= exp;
 }
+
+export async function clearPasskeyReauth() {
+  const jar = await cookies();
+  jar.delete(REAUTH_COOKIE);
+}
