@@ -104,9 +104,9 @@ export function BerkasPreview({
   if (mode === "error") {
     return (
       <div className="flex h-[40vh] flex-col items-center justify-center gap-2 p-6 text-center">
-        <p className="text-sm font-medium text-rose-800">{errorText}</p>
+        <p className="text-sm font-medium text-rose-800">{errorText || "Dokumen gagal dimuat."}</p>
         <a href={berkasUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-teal-800 underline">
-          Coba buka di tab baru
+          Buka / unduh di tab baru
         </a>
       </div>
     );

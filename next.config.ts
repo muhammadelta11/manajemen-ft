@@ -17,7 +17,8 @@ const nextConfig: NextConfig = {
     const csp = [
       "default-src 'self'",
       "base-uri 'self'",
-      "object-src 'none'",
+      // 'self'+blob: wajib agar pratinjau PDF di iframe tidak diblokir Chrome
+      "object-src 'self' blob:",
       "frame-ancestors 'self'",
       "form-action 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",
@@ -26,7 +27,7 @@ const nextConfig: NextConfig = {
       "font-src 'self' data:",
       "worker-src 'self' blob:",
       "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com https://api.resend.com",
-      "frame-src https://challenges.cloudflare.com",
+      "frame-src 'self' blob: https://challenges.cloudflare.com",
       "upgrade-insecure-requests",
     ].join("; ");
 
