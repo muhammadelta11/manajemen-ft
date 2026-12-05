@@ -23,10 +23,15 @@ async function loadArsip(opts: {
   const admin = createAdminClient();
   const { sisi, query, statuses, assignedWdId } = opts;
 
-  function base(sisiFilter: ArsipSisi, statusList: readonly string[]) {
+  function filtered(
+    sisiFilter: ArsipSisi,
+    statusList: readonly string[],
+    selectCols: string,
+    opts?: { count?: "exact"; head?: boolean },
+  ) {
     let q = admin
       .from("surat")
-      .select(FIELDS)
+      .select(selectCols, opts)
       .eq("jenis_surat", sisiFilter)
       .in("status", [...statusList])
       .is("deleted_at", null);
@@ -34,7 +39,9 @@ async function loadArsip(opts: {
     return q;
   }
 
-  let listQuery = base(sisi, statuses).order("updated_at", { ascending: false }).limit(120);
+  let listQuery = filtered(sisi, statuses, FIELDS)
+    .order("updated_at", { ascending: false })
+    .limit(120);
   if (query) {
     listQuery = listQuery.or(
       `nomor_surat.ilike.%${query}%,perihal.ilike.%${query}%,asal_tujuan.ilike.%${query}%,kode_tracking.ilike.%${query}%`,
@@ -45,14 +52,14 @@ async function loadArsip(opts: {
   const keluarStatuses = assignedWdId ? WD_KELUAR : KELUAR_ARSIP;
 
   const [{ count: masukCount }, { count: keluarCount }, { data: list }] = await Promise.all([
-    base("masuk", masukStatuses).select("id", { count: "exact", head: true }),
-    base("keluar", keluarStatuses).select("id", { count: "exact", head: true }),
+    filtered("masuk", masukStatuses, "id", { count: "exact", head: true }),
+    filtered("keluar", keluarStatuses, "id", { count: "exact", head: true }),
     listQuery,
   ]);
 
   return {
     counts: { masuk: masukCount ?? 0, keluar: keluarCount ?? 0 },
-    rows: (list ?? []) as ArsipDeskRow[],
+    rows: (list ?? []) as unknown as ArsipDeskRow[],
   };
 }
 
