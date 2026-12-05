@@ -63,6 +63,7 @@ self.addEventListener("push", (event) => {
     title: "Manajemen FT",
     body: "Ada pemberitahuan baru",
     url: "/notifikasi",
+    tag: "mft-" + Date.now(),
   };
   try {
     if (event.data) data = { ...data, ...event.data.json() };
@@ -76,8 +77,10 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       data: { url: data.url || "/notifikasi" },
-      tag: "mft-notif",
+      // Tag unik agar notifikasi baru tidak menimpa diam-diam di beberapa HP
+      tag: data.tag || "mft-" + Date.now(),
       renotify: true,
+      vibrate: [160, 80, 160],
     }),
   );
 });

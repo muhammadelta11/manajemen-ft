@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Bell, BellOff, Loader2 } from "lucide-react";
+import { Bell, BellOff, Loader2, Send } from "lucide-react";
 import {
   getPushPublicKeyAction,
   removePushSubscriptionAction,
   savePushSubscriptionAction,
+  sendTestPushAction,
 } from "@/app/actions/push";
 import { Button } from "@/components/ui/button";
 
@@ -16,6 +17,17 @@ function urlBase64ToUint8Array(base64String: string) {
   const out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
+}
+
+function isIos() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
+function isStandalone() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    ("standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone))
+  );
 }
 
 function pesanPushError(err: unknown): string {
@@ -31,15 +43,49 @@ function pesanPushError(err: unknown): string {
     text.includes("registration failed") ||
     text.includes("aborterror")
   ) {
-    return "Layanan push browser tidak tersedia di perangkat ini. Notifikasi in-app tetap jalan; coba Chrome/Edge dengan koneksi normal, atau abaikan fitur push.";
+    return "Layanan push browser tidak tersedia di perangkat ini. Di iPhone: pasang ke Layar Utama dulu, lalu aktifkan dari dalam app.";
   }
   if (text.includes("denied") || text.includes("permission")) {
-    return "Izin notifikasi ditolak di browser. Cek ikon gembok di address bar.";
+    return "Izin notifikasi ditolak. Di HP: Pengaturan situs → Notifikasi → Izinkan.";
   }
-  if (text.includes("vapid") || text.includes("applicationServerKey")) {
-    return "Kunci VAPID tidak valid. Periksa NEXT_PUBLIC_VAPID_PUBLIC_KEY di .env.local.";
+  if (text.includes("vapid") || text.includes("applicationServerkey")) {
+    return "Kunci VAPID tidak valid. Periksa NEXT_PUBLIC_VAPID_PUBLIC_KEY di Vercel.";
   }
   return err instanceof Error ? err.message : "Gagal mengaktifkan push.";
+}
+
+async function ensureServiceWorker() {
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (existing?.active) return existing;
+  return navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+}
+
+async function subscribeAndSave(publicKey: string) {
+  await ensureServiceWorker();
+  const reg = await navigator.serviceWorker.ready;
+
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+  }
+
+  const json = sub.toJSON();
+  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+    throw new Error("Browser tidak mengembalikan data langganan push yang lengkap.");
+  }
+
+  const result = await savePushSubscriptionAction({
+    endpoint: json.endpoint,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
+    userAgent: navigator.userAgent,
+  });
+  if (result.error) throw new Error(result.error);
+
+  return reg;
 }
 
 export function PushEnableCard({ compact = false }: { compact?: boolean }) {
@@ -47,6 +93,7 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [subscribed, setSubscribed] = useState(false);
   const [configured, setConfigured] = useState(false);
+  const [iosNeedInstall, setIosNeedInstall] = useState(false);
   const [publicKey, setPublicKey] = useState(
     () => process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "",
   );
@@ -62,7 +109,14 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
       "PushManager" in window;
     setSupported(ok);
     setReady(true);
-    if (!ok) return;
+    if (!ok) {
+      if (isIos() && !isStandalone()) setIosNeedInstall(true);
+      return;
+    }
+
+    if (isIos() && !isStandalone()) {
+      setIosNeedInstall(true);
+    }
 
     setPermission(Notification.permission);
 
@@ -73,10 +127,26 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
       })
       .catch(() => setConfigured(false));
 
-    void navigator.serviceWorker.ready
-      .then((reg) => reg.pushManager.getSubscription())
-      .then((sub) => setSubscribed(Boolean(sub)))
-      .catch(() => setSubscribed(false));
+    // Sinkron ulang ke server jika izin sudah granted (sering di HP: lokal aktif, DB belum)
+    void (async () => {
+      try {
+        await ensureServiceWorker();
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        setSubscribed(Boolean(sub));
+        if (Notification.permission === "granted" && sub) {
+          const key =
+            process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ||
+            (await getPushPublicKeyAction()).publicKey;
+          if (key) {
+            await subscribeAndSave(key);
+            setSubscribed(true);
+          }
+        }
+      } catch {
+        setSubscribed(false);
+      }
+    })();
   }, []);
 
   function enable() {
@@ -84,10 +154,17 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
     start(() => {
       void (async () => {
         try {
+          if (isIos() && !isStandalone()) {
+            setMessage(
+              "Di iPhone: pasang app ke Layar Utama dulu (Share → Add to Home Screen), buka dari ikon itu, lalu aktifkan notifikasi di sini.",
+            );
+            return;
+          }
+
           const key = publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
           if (!key) {
             setMessage(
-              "VAPID public key belum di-set. Tambahkan NEXT_PUBLIC_VAPID_PUBLIC_KEY di Vercel/.env.local lalu redeploy.",
+              "VAPID public key belum di-set. Tambahkan NEXT_PUBLIC_VAPID_PUBLIC_KEY di Vercel lalu redeploy.",
             );
             return;
           }
@@ -96,48 +173,31 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
             return;
           }
 
-          try {
-            await navigator.serviceWorker.register("/sw.js");
-          } catch {
-            /* sudah terdaftar */
-          }
-
-          const perm = await Notification.requestPermission();
+          const perm =
+            Notification.permission === "granted"
+              ? "granted"
+              : await Notification.requestPermission();
           setPermission(perm);
           if (perm !== "granted") {
-            setMessage("Izin notifikasi ditolak di browser. Cek ikon gembok di address bar.");
+            setMessage("Izin notifikasi ditolak. Cek pengaturan situs di HP.");
             return;
           }
 
-          const reg = await navigator.serviceWorker.ready;
-          let sub = await reg.pushManager.getSubscription();
-          if (!sub) {
-            sub = await reg.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(key),
-            });
-          }
-
-          const json = sub.toJSON();
-          if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-            setMessage("Browser tidak mengembalikan data langganan push yang lengkap.");
-            return;
-          }
-
-          const result = await savePushSubscriptionAction({
-            endpoint: json.endpoint,
-            p256dh: json.keys.p256dh,
-            auth: json.keys.auth,
-            userAgent: navigator.userAgent,
-          });
-
-          if (result.error) {
-            setMessage(result.error);
-            return;
-          }
+          const reg = await subscribeAndSave(key);
           setSubscribed(true);
           setConfigured(true);
-          setMessage("Notifikasi web push aktif.");
+          setMessage("Notifikasi web push aktif di perangkat ini.");
+
+          try {
+            await reg.showNotification("Notifikasi aktif", {
+              body: "Siap. Pemberitahuan surat akan muncul di sini.",
+              icon: "/icons/icon-192.png",
+              tag: `mft-setup-${Date.now()}`,
+              data: { url: "/notifikasi" },
+            });
+          } catch {
+            /* ignore */
+          }
         } catch (err) {
           setSubscribed(false);
           setMessage(pesanPushError(err));
@@ -166,6 +226,32 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
     });
   }
 
+  function testPush() {
+    setMessage(null);
+    start(() => {
+      void (async () => {
+        try {
+          // Pastikan langganan perangkat ini tersimpan sebelum uji
+          const key = publicKey || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
+          if (key && Notification.permission === "granted") {
+            await subscribeAndSave(key);
+            setSubscribed(true);
+          }
+          const res = await sendTestPushAction();
+          if (res.error) {
+            setMessage(res.error);
+            return;
+          }
+          setMessage(
+            `Push uji terkirim ke ${res.sent} perangkat (dari ${res.devices}). Tutup app sebentar, cek nampan notifikasi HP.`,
+          );
+        } catch (err) {
+          setMessage(pesanPushError(err));
+        }
+      })();
+    });
+  }
+
   if (!ready) {
     return (
       <div id="push" className="space-y-3">
@@ -181,7 +267,9 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
     return (
       <div id="push" className="space-y-2">
         <p className="text-sm text-[var(--muted)]">
-          Browser ini tidak mendukung Web Push. Pakai Chrome/Edge (Android atau desktop) lewat HTTPS.
+          {iosNeedInstall
+            ? "Di iPhone, pasang Manajemen FT ke Layar Utama dulu, lalu buka dari ikon app untuk mengaktifkan notifikasi."
+            : "Browser ini tidak mendukung Web Push. Pakai Chrome/Edge (Android) atau PWA terpasang (iPhone)."}
         </p>
       </div>
     );
@@ -191,8 +279,14 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
     <div id="push" className="space-y-3">
       {!compact ? (
         <p className="text-sm text-[var(--muted)]">
-          Aktifkan agar pemberitahuan surat/disposisi/validasi muncul di perangkat, meski tab ditutup.
-          {permission === "granted" && subscribed ? " Status: aktif." : null}
+          Aktifkan di setiap perangkat (HP dan laptop terpisah). Di iPhone harus dari app yang
+          terpasang di Layar Utama.
+          {permission === "granted" && subscribed ? " Status: aktif di perangkat ini." : null}
+        </p>
+      ) : null}
+      {iosNeedInstall ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          iPhone: Share → Add to Home Screen, buka dari ikon, lalu aktifkan notifikasi di sini.
         </p>
       ) : null}
       <div className="flex flex-wrap gap-2">
@@ -202,16 +296,28 @@ export function PushEnableCard({ compact = false }: { compact?: boolean }) {
             Aktifkan notifikasi push
           </Button>
         ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={disable}
-            disabled={pending}
-            size={compact ? "sm" : "default"}
-          >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellOff className="h-4 w-4" />}
-            Matikan push
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={disable}
+              disabled={pending}
+              size={compact ? "sm" : "default"}
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellOff className="h-4 w-4" />}
+              Matikan push
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={testPush}
+              disabled={pending}
+              size={compact ? "sm" : "default"}
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              Uji push
+            </Button>
+          </>
         )}
       </div>
       {!publicKey && !configured ? (

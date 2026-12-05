@@ -17,11 +17,16 @@ export async function notifyUser(input: {
     link_path: input.linkPath ?? null,
   });
 
-  void sendWebPushToUser(input.userId, {
-    title: input.judul,
-    body: input.pesan,
-    url: input.linkPath || "/notifikasi",
-  });
+  // Await agar push selesai sebelum serverless Vercel membekukan fungsi
+  try {
+    await sendWebPushToUser(input.userId, {
+      title: input.judul,
+      body: input.pesan,
+      url: input.linkPath || "/notifikasi",
+    });
+  } catch {
+    /* jangan gagalkan aksi utama */
+  }
 }
 
 export async function notifyUsers(
@@ -40,9 +45,13 @@ export async function notifyUsers(
     })),
   );
 
-  void sendWebPushToUsers(userIds, {
-    title: input.judul,
-    body: input.pesan,
-    url: input.linkPath || "/notifikasi",
-  });
+  try {
+    await sendWebPushToUsers(userIds, {
+      title: input.judul,
+      body: input.pesan,
+      url: input.linkPath || "/notifikasi",
+    });
+  } catch {
+    /* jangan gagalkan aksi utama */
+  }
 }

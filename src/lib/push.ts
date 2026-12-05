@@ -22,9 +22,9 @@ export function pushConfigured() {
 
 export async function sendWebPushToUser(
   userId: string,
-  payload: { title: string; body: string; url?: string },
+  payload: { title: string; body: string; url?: string; tag?: string },
 ) {
-  if (!configureVapid()) return;
+  if (!configureVapid()) return { sent: 0, failed: 0 };
 
   const admin = createAdminClient();
   const { data: subs } = await admin
@@ -32,25 +32,36 @@ export async function sendWebPushToUser(
     .select("id, endpoint, p256dh, auth")
     .eq("user_id", userId);
 
-  if (!subs?.length) return;
+  if (!subs?.length) return { sent: 0, failed: 0 };
 
   const body = JSON.stringify({
     title: payload.title,
     body: payload.body,
     url: payload.url || "/notifikasi",
+    tag: payload.tag || `mft-${Date.now()}`,
   });
+
+  let sent = 0;
+  let failed = 0;
 
   await Promise.all(
     subs.map(async (sub) => {
       try {
+        // TTL + urgency membantu pengiriman ke iOS / Android saat app tertutup
         await webpush.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           body,
+          {
+            TTL: 60 * 60 * 24,
+            urgency: "high",
+          },
         );
+        sent += 1;
       } catch (err: unknown) {
+        failed += 1;
         const status = (err as { statusCode?: number })?.statusCode;
         // Subscription mati / expired
         if (status === 404 || status === 410) {
@@ -59,11 +70,13 @@ export async function sendWebPushToUser(
       }
     }),
   );
+
+  return { sent, failed, devices: subs.length };
 }
 
 export async function sendWebPushToUsers(
   userIds: string[],
-  payload: { title: string; body: string; url?: string },
+  payload: { title: string; body: string; url?: string; tag?: string },
 ) {
   await Promise.all(userIds.map((id) => sendWebPushToUser(id, payload)));
 }
