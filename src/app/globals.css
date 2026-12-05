@@ -223,7 +223,19 @@ body:has(.mft-bottom-nav) .mft-pwa-banner {
   gap: 6px;
   flex: 0 0 auto;
 }
-.mft-pwa-install {
+.mft-pwa-banner.is-focus {
+  outline: 2px solid #2dd4bf;
+  box-shadow: 0 14px 36px rgba(5, 20, 36, 0.45), 0 0 0 4px rgba(45, 212, 191, 0.25);
+}
+.mft-pwa-banner-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px !important;
+  color: #7dd3c0 !important;
+  line-height: 1.35;
+}
+.mft-pwa-install,
+.mft-pwa-remind {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -234,6 +246,9 @@ body:has(.mft-bottom-nav) .mft-pwa-banner {
   color: #fff;
   font: 600 12px "Segoe UI", system-ui, sans-serif;
   cursor: pointer;
+}
+.mft-pwa-remind {
+  background: rgba(255, 255, 255, 0.12);
 }
 .mft-pwa-dismiss {
   width: 34px;

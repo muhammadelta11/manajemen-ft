@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense } from "react";
 import { PwaInstallBanner, PwaRegister } from "@/components/pwa-install";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -7,7 +8,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <>
       <PwaRegister />
       {children}
-      <PwaInstallBanner />
+      <Suspense fallback={null}>
+        <PwaInstallBanner />
+      </Suspense>
     </>
   );
 }

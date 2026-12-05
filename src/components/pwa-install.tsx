@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
-import { Download, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Download, X, Bell } from "lucide-react";
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -32,6 +32,26 @@ function platformHint(): "ios" | "android" | "desktop" {
   if (isIos && isSafari) return "ios";
   if (/android/i.test(ua) || isMobileUa()) return "android";
   return "desktop";
+}
+
+async function showInstallSystemNotification() {
+  if (!("Notification" in window) || !("serviceWorker" in navigator)) return false;
+  let perm = Notification.permission;
+  if (perm === "default") {
+    perm = await Notification.requestPermission();
+  }
+  if (perm !== "granted") return false;
+
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification("Pasang Manajemen FT", {
+    body: "Ketuk notifikasi ini, lalu tekan Pasang di layar.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: "mft-install",
+    renotify: true,
+    data: { url: "/?install=1", action: "install" },
+  });
+  return true;
 }
 
 export function PwaRegister() {
@@ -69,11 +89,16 @@ export function PwaRegister() {
 /** Banner pasang app — muncul lagi setiap refresh / pindah halaman (HP & laptop). */
 export function PwaInstallBanner() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const wantInstall = searchParams.get("install") === "1";
+
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
   const [hint, setHint] = useState<"ios" | "android" | "desktop" | null>(null);
+  const [notifMsg, setNotifMsg] = useState<string | null>(null);
+  const [focusInstall, setFocusInstall] = useState(false);
 
-  // Tangkap beforeinstallprompt sekali (global)
   useEffect(() => {
     if (isStandalone()) return;
 
@@ -85,21 +110,21 @@ export function PwaInstallBanner() {
       setVisible(true);
     };
     window.addEventListener("beforeinstallprompt", onBip);
-    if (cachedInstallPrompt) {
-      setDeferred(cachedInstallPrompt);
-    }
+    if (cachedInstallPrompt) setDeferred(cachedInstallPrompt);
     return () => window.removeEventListener("beforeinstallprompt", onBip);
   }, []);
 
-  // Setiap navigasi / mount: tampilkan lagi (kecuali sudah mode aplikasi)
   useEffect(() => {
     if (isStandalone()) {
       setVisible(false);
       return;
     }
 
+    const fromInstallLink = wantInstall || (typeof window !== "undefined" && location.hash === "#install");
+    setFocusInstall(fromInstallLink);
+
     const platform = platformHint();
-    const delay = platform === "ios" ? 600 : platform === "desktop" ? 700 : 500;
+    const delay = fromInstallLink ? 200 : platform === "ios" ? 600 : platform === "desktop" ? 700 : 500;
     const timer = window.setTimeout(() => {
       if (cachedInstallPrompt) {
         setDeferred(cachedInstallPrompt);
@@ -111,11 +136,17 @@ export function PwaInstallBanner() {
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, wantInstall]);
 
   function dismiss() {
-    // Hanya tutup tampilan ini — refresh / pindah halaman akan muncul lagi
     setVisible(false);
+    setFocusInstall(false);
+    if (wantInstall) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("install");
+      const q = params.toString();
+      router.replace(q ? `${pathname}?${q}` : pathname);
+    }
   }
 
   async function install() {
@@ -127,13 +158,28 @@ export function PwaInstallBanner() {
       cachedInstallPrompt = null;
       setDeferred(null);
     }
-    setVisible(false);
+    dismiss();
+  }
+
+  async function remindViaNotification() {
+    setNotifMsg(null);
+    try {
+      const ok = await showInstallSystemNotification();
+      setNotifMsg(
+        ok
+          ? "Notifikasi terkirim. Ketuk notifikasi itu, lalu tekan Pasang di banner."
+          : "Izinkan notifikasi dulu, atau pasang lewat tombol Pasang / menu browser.",
+      );
+    } catch {
+      setNotifMsg("Browser menolak menampilkan notifikasi install.");
+    }
   }
 
   if (!visible || isStandalone()) return null;
 
-  const copy = deferred
-    ? "Pasang di HP atau laptop agar dibuka seperti aplikasi, tanpa bilah browser."
+  const canOneTap = Boolean(deferred);
+  const copy = canOneTap
+    ? "Ketuk Pasang untuk memasang di HP atau laptop (seperti aplikasi)."
     : hint === "ios"
       ? "Di Safari: Share → Add to Home Screen."
       : hint === "desktop"
@@ -141,18 +187,39 @@ export function PwaInstallBanner() {
         : "Di Chrome: menu ⋮ → Install app / Tambahkan ke layar utama.";
 
   return (
-    <div className="mft-pwa-banner" role="dialog" aria-label="Pasang aplikasi Manajemen FT">
+    <div
+      className={`mft-pwa-banner${focusInstall ? " is-focus" : ""}`}
+      role="dialog"
+      aria-label="Pasang aplikasi Manajemen FT"
+    >
       <div className="mft-pwa-banner-copy">
         <strong>Pasang Manajemen FT</strong>
         <span>{copy}</span>
+        {notifMsg ? <span className="mft-pwa-banner-note">{notifMsg}</span> : null}
+        {!canOneTap ? (
+          <span className="mft-pwa-banner-note">
+            Catatan: browser tidak mengizinkan pasang 1 ketuk dari notifikasi sistem saja — perlu
+            tekan Pasang di layar ini.
+          </span>
+        ) : null}
       </div>
       <div className="mft-pwa-banner-actions">
-        {deferred ? (
+        {canOneTap ? (
           <button type="button" className="mft-pwa-install" onClick={() => void install()}>
             <Download size={16} />
             Pasang
           </button>
-        ) : null}
+        ) : (
+          <button
+            type="button"
+            className="mft-pwa-remind"
+            onClick={() => void remindViaNotification()}
+            title="Tampilkan notifikasi sistem"
+          >
+            <Bell size={16} />
+            Notif
+          </button>
+        )}
         <button type="button" className="mft-pwa-dismiss" onClick={dismiss} aria-label="Tutup">
           <X size={16} />
         </button>

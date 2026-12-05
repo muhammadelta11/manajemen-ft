@@ -87,7 +87,13 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = event.notification.data?.url || "/notifikasi";
+  const data = event.notification.data || {};
+  const isInstall =
+    event.action === "install" ||
+    event.notification.tag === "mft-install" ||
+    data.action === "install";
+  const target = isInstall ? "/?install=1" : data.url || "/notifikasi";
+
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
@@ -102,6 +108,12 @@ self.addEventListener("notificationclick", (event) => {
             } catch {
               void client.navigate(target);
             }
+          }
+          // Minta halaman menampilkan banner install
+          try {
+            client.postMessage({ type: "mft-install-focus" });
+          } catch {
+            /* ignore */
           }
           return client.focus();
         }
