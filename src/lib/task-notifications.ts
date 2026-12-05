@@ -6,6 +6,12 @@ export const STICKY_NOTIFICATION_TYPES = [
   "disposisi_baru", // WD: tunggu tindak lanjut disposisi
 ] as const;
 
+/** Notifikasi terkait aksi pejabat yang tidak perlu menumpuk di inbox. */
+export const ACTION_CLEAR_NOTIFICATION_TYPES = [
+  ...STICKY_NOTIFICATION_TYPES,
+  "ttd_dekan", // konfirmasi TTD ke diri sendiri — jangan menumpuk
+] as const;
+
 export type StickyNotificationType = (typeof STICKY_NOTIFICATION_TYPES)[number];
 
 export function isStickyNotificationType(tipe: string) {
@@ -16,4 +22,23 @@ export function suratIdFromLinkPath(linkPath: string | null | undefined): string
   if (!linkPath) return null;
   const m = linkPath.match(/^\/surat\/([0-9a-f-]{36})/i);
   return m?.[1] ?? null;
+}
+
+/** Status surat yang masih butuh aksi untuk tipe notifikasi ini. */
+export function activeStatusesForNotificationType(tipe: string): string[] | null {
+  switch (tipe) {
+    case "surat_pengesahan":
+      return ["pengesahan_dekan"];
+    case "surat_menunggu_dekan":
+      return ["menunggu_dekan"];
+    case "verifikasi_surat":
+      return ["verifikasi_wd"];
+    case "disposisi_baru":
+      return ["di_wd"];
+    case "ttd_dekan":
+      // Konfirmasi TTD: selalu boleh dibersihkan dari inbox pejabat
+      return [];
+    default:
+      return null;
+  }
 }

@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import {
   markNonStickyNotificationsRead,
   purgeResolvedStickyNotifications,
+  purgeStaleActionNotifications,
 } from "@/lib/notifications";
 import { isStickyNotificationType } from "@/lib/task-notifications";
 
@@ -40,7 +41,8 @@ export default async function NotifikasiPage() {
   const user = await requireUser();
   const admin = createAdminClient();
 
-  // Hapus sisa tugas sticky yang sudah selesai (paraf/TTD lama hanya ditandai dibaca)
+  // Bersihkan notifikasi tugas/konfirmasi yang suratnya sudah TTD/paraf/selesai
+  await purgeStaleActionNotifications(user.id);
   await purgeResolvedStickyNotifications(user.id);
   // Hanya tandai dibaca notifikasi biasa — penugasan WD/Dekan tetap menyala
   await markNonStickyNotificationsRead(user.id);
@@ -74,9 +76,11 @@ export default async function NotifikasiPage() {
     tugas = (data ?? []) as TugasRow[];
   }
 
-  // Jangan tampilkan tugas sticky yang sudah selesai (jika masih ada sisa)
+  // Sticky belum diproses tetap tampil; ttd_dekan & sticky terbaca disembunyikan
   const visible = (items ?? []).filter((item) => {
-    if (!isStickyNotificationType(String(item.tipe))) return true;
+    const tipe = String(item.tipe);
+    if (tipe === "ttd_dekan") return false;
+    if (!isStickyNotificationType(tipe)) return true;
     return !item.read_at;
   });
 

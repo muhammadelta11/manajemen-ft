@@ -1,6 +1,11 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendWebPushToUser, sendWebPushToUsers } from "@/lib/push";
-import { STICKY_NOTIFICATION_TYPES, suratIdFromLinkPath } from "@/lib/task-notifications";
+import {
+  ACTION_CLEAR_NOTIFICATION_TYPES,
+  STICKY_NOTIFICATION_TYPES,
+  activeStatusesForNotificationType,
+  suratIdFromLinkPath,
+} from "@/lib/task-notifications";
 
 export async function notifyUser(input: {
   userId: string;
@@ -87,7 +92,7 @@ export async function resolveTaskNotifications(input: {
   tipes?: readonly string[];
 }) {
   const admin = createAdminClient();
-  const tipes = input.tipes ?? STICKY_NOTIFICATION_TYPES;
+  const tipes = input.tipes ?? ACTION_CLEAR_NOTIFICATION_TYPES;
   const link = `/surat/${input.suratId}`;
 
   const { data: rows } = await admin
@@ -115,6 +120,74 @@ export async function purgeResolvedStickyNotifications(userId: string) {
     .from("notifications")
     .delete()
     .eq("user_id", userId)
-    .in("tipe", [...STICKY_NOTIFICATION_TYPES])
+    .in("tipe", [...ACTION_CLEAR_NOTIFICATION_TYPES])
     .not("read_at", "is", null);
+}
+
+/**
+ * Hapus notifikasi tugas/konfirmasi yang suratnya sudah tidak menunggu aksi
+ * (mis. masih unread padahal Dekan sudah TTD).
+ */
+export async function purgeStaleActionNotifications(userId: string) {
+  const admin = createAdminClient();
+  const { data: rows } = await admin
+    .from("notifications")
+    .select("id, tipe, link_path")
+    .eq("user_id", userId)
+    .in("tipe", [...ACTION_CLEAR_NOTIFICATION_TYPES])
+    .limit(200);
+
+  if (!rows?.length) return;
+
+  const bySurat = new Map<string, { ids: string[]; tipes: Set<string> }>();
+  const alwaysDrop: string[] = [];
+
+  for (const row of rows) {
+    const tipe = String(row.tipe);
+    const active = activeStatusesForNotificationType(tipe);
+    if (active && active.length === 0) {
+      alwaysDrop.push(row.id as string);
+      continue;
+    }
+    const suratId = suratIdFromLinkPath(row.link_path as string | null);
+    if (!suratId) {
+      alwaysDrop.push(row.id as string);
+      continue;
+    }
+    const bucket = bySurat.get(suratId) ?? { ids: [], tipes: new Set<string>() };
+    bucket.ids.push(row.id as string);
+    bucket.tipes.add(tipe);
+    bySurat.set(suratId, bucket);
+  }
+
+  const suratIds = [...bySurat.keys()];
+  const statusById = new Map<string, string>();
+  if (suratIds.length) {
+    const { data: surats } = await admin.from("surat").select("id, status").in("id", suratIds);
+    for (const s of surats ?? []) {
+      statusById.set(s.id as string, String(s.status));
+    }
+  }
+
+  const dropIds = [...alwaysDrop];
+  for (const [suratId, bucket] of bySurat) {
+    const status = statusById.get(suratId);
+    // Surat hilang / sudah lewat status tugas → hapus notifnya
+    if (!status) {
+      dropIds.push(...bucket.ids);
+      continue;
+    }
+    for (const rowId of bucket.ids) {
+      const row = rows.find((r) => r.id === rowId);
+      if (!row) continue;
+      const active = activeStatusesForNotificationType(String(row.tipe));
+      if (!active || !active.includes(status)) {
+        dropIds.push(rowId);
+      }
+    }
+  }
+
+  const unique = [...new Set(dropIds)];
+  if (!unique.length) return;
+  await admin.from("notifications").delete().in("id", unique);
 }

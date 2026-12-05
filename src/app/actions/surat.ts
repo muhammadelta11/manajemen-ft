@@ -917,13 +917,8 @@ export async function sahkanDekanAction(formData: FormData) {
     text: `Halo ${user.name},\n\nAkun Dekan baru saja menandatangani surat "${surat.perihal}" (${surat.nomor_surat}).\nWaktu: ${new Date(signedAt).toLocaleString("id-ID")}.\nJika ini bukan Anda, segera ganti kata sandi dan hubungi Tata Usaha.\n`,
   });
 
-  await notifyUser({
-    userId: user.id,
-    tipe: "ttd_dekan",
-    judul: "Tanda tangan digital tercatat",
-    pesan: `${surat.nomor_surat} — ${surat.perihal}. Jika bukan Anda, ganti kata sandi.`,
-    linkPath: `/surat/${suratId}`,
-  });
+  // Jangan kirim notif ttd_dekan ke diri sendiri — menumpuk di inbox setelah TTD.
+  // Audit + email di atas sudah cukup sebagai jejak.
 
   const targets = uniqueIds(
     [surat.created_by],
@@ -939,7 +934,7 @@ export async function sahkanDekanAction(formData: FormData) {
   await resolveTaskNotifications({
     userId: user.id,
     suratId,
-    tipes: ["surat_pengesahan"],
+    tipes: ["surat_pengesahan", "ttd_dekan"],
   });
 
   refreshAll(suratId);
