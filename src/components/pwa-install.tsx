@@ -61,7 +61,7 @@ export function PwaRegister() {
 export function PwaInstallBanner() {
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
-  const [hint, setHint] = useState<"ios" | "android" | null>(null);
+  const [hint, setHint] = useState<"ios" | "android" | "desktop" | null>(null);
 
   useEffect(() => {
     if (isStandalone()) return;
@@ -71,6 +71,7 @@ export function PwaInstallBanner() {
     const isIos = /iphone|ipad|ipod/i.test(ua);
     const isAndroid = /android/i.test(ua);
     const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+    const desktop = !isMobileUa() && !isIos;
 
     const onBip = (e: Event) => {
       e.preventDefault();
@@ -80,8 +81,7 @@ export function PwaInstallBanner() {
     };
     window.addEventListener("beforeinstallprompt", onBip);
 
-    // Di HP: tampilkan rekomendasi meski browser belum fire beforeinstallprompt
-    // (login/publik sering belum memenuhi kriteria install Chrome).
+    // HP + desktop: tampilkan rekomendasi (desktop: Chrome/Edge bisa Install dari address bar)
     let timer: number | undefined;
     if (isIos && isSafari) {
       timer = window.setTimeout(() => {
@@ -90,9 +90,14 @@ export function PwaInstallBanner() {
       }, 1200);
     } else if (isAndroid || isMobileUa()) {
       timer = window.setTimeout(() => {
-        setHint(isAndroid ? "android" : "android");
+        setHint("android");
         setVisible(true);
       }, 1400);
+    } else if (desktop) {
+      timer = window.setTimeout(() => {
+        setHint("desktop");
+        setVisible(true);
+      }, 1600);
     }
 
     return () => {
@@ -118,10 +123,12 @@ export function PwaInstallBanner() {
   if (!visible) return null;
 
   const copy = deferred
-    ? "Pasang ke perangkat agar dibuka lebih cepat, tanpa bilah browser."
+    ? "Pasang ke perangkat (HP atau komputer) agar dibuka seperti aplikasi."
     : hint === "ios"
       ? "Di Safari: Share → Add to Home Screen untuk akses cepat seperti aplikasi."
-      : "Di Chrome: menu ⋮ → Install app / Tambahkan ke layar utama.";
+      : hint === "desktop"
+        ? "Di Chrome/Edge desktop: ikon ⊕ / Install di bilah alamat, atau menu ⋮ → Install Manajemen FT…"
+        : "Di Chrome: menu ⋮ → Install app / Tambahkan ke layar utama.";
 
   return (
     <div className="mft-pwa-banner" role="dialog" aria-label="Pasang aplikasi Manajemen FT">

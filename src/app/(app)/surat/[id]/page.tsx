@@ -194,6 +194,9 @@ export default async function SuratDetailPage({
 
   const threadItems: ThreadItem[] = [];
   const balasanDariId = (surat as { balasan_dari_id?: string | null }).balasan_dari_id ?? null;
+  let kontakPengirimBalasan: string | null = null;
+  let namaPengirimBalasan: string | null = null;
+
   if (isMasuk) {
     threadItems.push({
       id: surat.id,
@@ -215,7 +218,7 @@ export default async function SuratDetailPage({
   } else if (balasanDariId) {
     const { data: induk } = await admin
       .from("surat")
-      .select("id, nomor_surat, perihal, status")
+      .select("id, nomor_surat, perihal, status, pemohon_kontak, pemohon_nama")
       .eq("id", balasanDariId)
       .maybeSingle();
     if (induk) {
@@ -226,6 +229,8 @@ export default async function SuratDetailPage({
         perihal: induk.perihal,
         status: induk.status,
       });
+      kontakPengirimBalasan = (induk.pemohon_kontak as string | null) ?? null;
+      namaPengirimBalasan = (induk.pemohon_nama as string | null) ?? null;
     }
     threadItems.push({
       id: surat.id,
@@ -478,6 +483,9 @@ export default async function SuratDetailPage({
           perihal={surat.perihal}
           tujuan={surat.asal_tujuan ?? ""}
           verifyUrl={verifyUrl}
+          isBalasan={Boolean(balasanDariId)}
+          kontakPengirim={kontakPengirimBalasan}
+          namaPengirim={namaPengirimBalasan}
         />
       ) : surat.is_signed ? (
         <section className="rounded-xl border border-emerald-800/20 bg-emerald-50/60 p-5">
