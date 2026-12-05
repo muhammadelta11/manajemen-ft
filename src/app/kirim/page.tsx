@@ -6,7 +6,6 @@ export const instant = false;
 
 export const metadata: Metadata = {
   title: "Kirim Surat — Fakultas Teknik",
-  manifest: "/kirim.webmanifest",
   appleWebApp: { capable: true, title: "Kirim Surat" },
 };
 

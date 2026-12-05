@@ -14,10 +14,11 @@ let cachedInstallPrompt: BeforeInstallPromptEvent | null = null;
 
 function isStandalone() {
   if (typeof window === "undefined") return false;
+  const modes = ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"] as const;
+  if (modes.some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches)) return true;
   return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    ("standalone" in navigator &&
-      Boolean((navigator as Navigator & { standalone?: boolean }).standalone))
+    "standalone" in navigator &&
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
   );
 }
 
@@ -120,19 +121,27 @@ export function PwaInstallBanner() {
       return;
     }
 
-    const fromInstallLink = wantInstall || (typeof window !== "undefined" && location.hash === "#install");
+    const fromInstallLink =
+      wantInstall || (typeof window !== "undefined" && location.hash === "#install");
     setFocusInstall(fromInstallLink);
 
     const platform = platformHint();
-    const delay = fromInstallLink ? 200 : platform === "ios" ? 600 : platform === "desktop" ? 700 : 500;
+    const delay = fromInstallLink ? 200 : platform === "ios" ? 600 : 500;
     const timer = window.setTimeout(() => {
       if (cachedInstallPrompt) {
         setDeferred(cachedInstallPrompt);
         setHint(null);
-      } else {
-        setHint(platform);
+        setVisible(true);
+        return;
       }
-      setVisible(true);
+      // Chrome/Edge: tanpa beforeinstallprompt biasanya sudah terpasang — jangan suruh install lagi
+      // (itu yang bikin app dobel). iOS & ?install=1 tetap tampilkan petunjuk.
+      if (platform === "ios" || fromInstallLink) {
+        setHint(platform);
+        setVisible(true);
+      } else {
+        setVisible(false);
+      }
     }, delay);
 
     return () => window.clearTimeout(timer);

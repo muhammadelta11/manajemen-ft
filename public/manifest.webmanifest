@@ -1,11 +1,12 @@
 {
+  "id": "/",
   "name": "Manajemen FT — Persuratan & Kepegawaian",
   "short_name": "Manajemen FT",
   "description": "Persuratan, disposisi digital, dan aktivitas Tridarma Fakultas Teknik",
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui", "browser"],
+  "display_override": ["standalone", "window-controls-overlay", "minimal-ui", "browser"],
   "orientation": "any",
   "background_color": "#071b33",
   "theme_color": "#0b3d4a",
