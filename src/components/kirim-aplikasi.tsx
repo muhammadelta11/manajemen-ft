@@ -8,10 +8,34 @@ import { Textarea } from "@/components/ui/textarea";
 import { KEPERLUAN_SURAT, PEMOHON_JENIS, type PemohonJenis } from "@/lib/kirim-meta";
 import { BotGateField } from "@/components/simple-captcha-field";
 
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+};
+
+function isInstalledPwa() {
+  if (typeof window === "undefined") return false;
+  const modes = ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"] as const;
+  if (modes.some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches)) return true;
+  return (
+    "standalone" in navigator &&
+    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+  );
+}
+
+function platformHint(): "ios" | "android" | "desktop" {
+  const ua = navigator.userAgent;
+  if (/iphone|ipad|ipod/i.test(ua)) return "ios";
+  if (/android/i.test(ua)) return "android";
+  return "desktop";
+}
+
 export function KirimAplikasi() {
   const [installed, setInstalled] = useState(false);
   const [ready, setReady] = useState(false);
+  const [hint, setHint] = useState<"ios" | "android" | "desktop">("desktop");
   const [prompt, setPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [justInstalled, setJustInstalled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kode, setKode] = useState<string | null>(null);
   const [tersalin, setTersalin] = useState(false);
@@ -19,18 +43,27 @@ export function KirimAplikasi() {
   const [pending, start] = useTransition();
 
   useEffect(() => {
-    const standalone =
-      window.matchMedia("(display-mode: standalone)").matches ||
-      ("standalone" in navigator && Boolean((navigator as { standalone?: boolean }).standalone));
     const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
-    setInstalled(standalone || local);
+    setHint(platformHint());
+    setInstalled(isInstalledPwa() || local);
     setReady(true);
+
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setPrompt(e as BeforeInstallPromptEvent);
     };
     window.addEventListener("beforeinstallprompt", onPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onPrompt);
+
+    const media = window.matchMedia("(display-mode: standalone)");
+    const onMode = () => {
+      if (isInstalledPwa()) setInstalled(true);
+    };
+    media.addEventListener?.("change", onMode);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onPrompt);
+      media.removeEventListener?.("change", onMode);
+    };
   }, []);
 
   function onSubmit(formData: FormData) {
@@ -66,6 +99,17 @@ export function KirimAplikasi() {
     setTersalin(true);
   }
 
+  async function pasangAplikasi() {
+    if (!prompt) return;
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    setPrompt(null);
+    if (choice.outcome === "accepted") {
+      setJustInstalled(true);
+      if (isInstalledPwa()) setInstalled(true);
+    }
+  }
+
   if (kode) {
     return (
       <div className="rounded-2xl bg-white p-6 text-center">
@@ -97,25 +141,40 @@ export function KirimAplikasi() {
   }
 
   if (!installed) {
+    const deskripsi =
+      hint === "desktop"
+        ? "Mengirim surat ke Tata Usaha hanya dari aplikasi yang terpasang (bukan tab browser biasa). Di Chrome atau Edge Windows/macOS: ikon pasang di bilah alamat, atau menu ⋮ → Pasang Manajemen FT / Pasang aplikasi."
+        : hint === "ios"
+          ? "Mengirim surat hanya dari aplikasi di layar utama. Di Safari: Bagikan → Tambah ke Layar Utama, lalu buka dari ikon itu."
+          : "Mengirim surat ke Tata Usaha hanya dari aplikasi Android Manajemen FT, bukan dari browser biasa. Di Chrome: menu ⋮ lalu Pasang aplikasi atau Tambahkan ke layar utama.";
+
+    const fallback =
+      hint === "desktop"
+        ? "Di Chrome/Edge desktop: klik ikon Pasang (⊕ / komputer) di kanan bilah alamat, atau menu ⋮ → Pasang aplikasi. Setelah terpasang, buka jendela aplikasi itu — bukan tab browser."
+        : hint === "ios"
+          ? "Buka halaman ini di Safari, lalu Bagikan → Tambah ke Layar Utama."
+          : "Buka halaman ini di Chrome Android, lalu pasang aplikasinya.";
+
     return (
       <div className="rounded-2xl bg-white p-6">
         <h2 className="text-xl font-bold">Pasang aplikasinya dulu</h2>
-        <p className="mt-2 text-sm text-stone-600">
-          Mengirim surat ke Tata Usaha hanya bisa dari aplikasi Android Manajemen FT, bukan dari
-          browser biasa. Di Chrome: menu ⋮ lalu <b>Pasang aplikasi</b> atau <b>Tambahkan ke layar utama</b>.
-        </p>
+        <p className="mt-2 text-sm text-stone-600">{deskripsi}</p>
+        {justInstalled ? (
+          <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+            Aplikasi terpasang. Buka dari ikon desktop / Start / layar utama, lalu kirim surat dari
+            jendela aplikasi itu.
+          </p>
+        ) : null}
         {prompt ? (
           <button
             type="button"
             className="mt-4 h-11 rounded-xl bg-[#0b3d4a] px-4 text-sm font-semibold text-white"
-            onClick={() => void prompt.prompt()}
+            onClick={() => void pasangAplikasi()}
           >
             Pasang aplikasi
           </button>
         ) : (
-          <p className="mt-4 text-sm text-stone-500">
-            Buka halaman ini di Chrome Android, lalu pasang aplikasinya.
-          </p>
+          <p className="mt-4 text-sm text-stone-500">{fallback}</p>
         )}
       </div>
     );
@@ -127,7 +186,9 @@ export function KirimAplikasi() {
         <p className="font-semibold">Yang perlu Anda ketahui</p>
         <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-snug">
           <li>Ini pengiriman softfile ke TU — bukan chat dan bukan tanda tangan digital.</li>
-          <li>Setelah kirim Anda mendapat <strong>kode lacak</strong>; pantau di menu Lacak.</li>
+          <li>
+            Setelah kirim Anda mendapat <strong>kode lacak</strong>; pantau di menu Lacak.
+          </li>
           <li>Balasan resmi (jika diminta pejabat) dibuat TU sebagai surat keluar terpisah.</li>
           <li>File: PDF/JPG/PNG, maks. 8 MB. Perihal &amp; tujuan diisi jelas.</li>
         </ul>
@@ -158,7 +219,13 @@ export function KirimAplikasi() {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="kontak">WhatsApp / email</Label>
-        <Input id="kontak" name="kontak" required autoComplete="tel" placeholder="08… atau nama@email.com" />
+        <Input
+          id="kontak"
+          name="kontak"
+          required
+          autoComplete="tel"
+          placeholder="08… atau nama@email.com"
+        />
       </div>
 
       {jenis === "mahasiswa" ? (
@@ -217,7 +284,12 @@ export function KirimAplikasi() {
 
       <div className="space-y-1.5">
         <Label htmlFor="perihal">Perihal</Label>
-        <Textarea id="perihal" name="perihal" required placeholder="Contoh: Permohonan surat keterangan" />
+        <Textarea
+          id="perihal"
+          name="perihal"
+          required
+          placeholder="Contoh: Permohonan surat keterangan"
+        />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="file">Softfile PDF, JPG, atau PNG (maks. 8 MB)</Label>
@@ -231,7 +303,10 @@ export function KirimAplikasi() {
       </div>
       <BotGateField action="kirim" />
       {error ? (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+        <p
+          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+          role="alert"
+        >
           Surat belum terkirim. {error}
         </p>
       ) : null}
@@ -245,5 +320,3 @@ export function KirimAplikasi() {
     </form>
   );
 }
-
-type BeforeInstallPromptEvent = Event & { prompt: () => Promise<void> };
