@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { seedProfileCookieAction } from "@/app/actions/auth";
-import { verifyTurnstileAction } from "@/app/actions/turnstile";
+import { verifyBotGateAction } from "@/app/actions/captcha";
 import { createBrowserSupabase } from "@/lib/supabase/browser";
 import { homeForRole } from "@/lib/rbac";
 import type { AppRole } from "@/lib/roles";
@@ -11,7 +11,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { TurnstileField } from "@/components/turnstile-field";
+import { BotGateField } from "@/components/simple-captcha-field";
 
 export function LoginForm() {
   const router = useRouter();
@@ -22,17 +22,21 @@ export function LoginForm() {
   const [pending, startTransition] = useTransition();
   const turnstileOn = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
 
-  function onSubmit(e: React.FormEvent) {
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    const fd = new FormData(e.currentTarget);
 
     startTransition(async () => {
-      if (turnstileOn) {
-        const gate = await verifyTurnstileAction(turnstileToken, "login");
-        if (!gate.ok) {
-          setError(gate.error);
-          return;
-        }
+      const gate = await verifyBotGateAction({
+        action: "login",
+        turnstileToken,
+        captchaToken: String(fd.get("captcha_token") ?? ""),
+        captchaAnswer: String(fd.get("captcha_answer") ?? ""),
+      });
+      if (!gate.ok) {
+        setError(gate.error);
+        return;
       }
 
       const supabase = createBrowserSupabase();
@@ -114,7 +118,7 @@ export function LoginForm() {
         />
       </div>
 
-      <TurnstileField action="login" onTokenChange={setTurnstileToken} />
+      <BotGateField action="login" onTurnstileToken={setTurnstileToken} />
 
       {error ? (
         <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, Check, FileSearch, Loader2, ShieldCheck, X } from "lucide-react";
 import { cekDokumenUploadAction, type HasilCekDokumen } from "@/app/actions/cek-dokumen";
 import { Button } from "@/components/ui/button";
-import { TurnstileField } from "@/components/turnstile-field";
+import { BotGateField } from "@/components/simple-captcha-field";
 
 const TONE: Record<string, string> = {
   identik: "text-emerald-800",
@@ -108,7 +108,7 @@ export function CekUploadForm({ hiddenToken = "" }: { hiddenToken?: string }) {
               onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
             />
           </label>
-          <TurnstileField action="cek" />
+          <BotGateField action="cek" />
           <Button type="submit" className="w-full" disabled={pending}>
             Periksa keaslian
           </Button>

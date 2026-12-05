@@ -24,8 +24,7 @@ export function turnstileEnabled(): boolean {
 
 /**
  * Verifikasi token Turnstile.
- * - Belum dikonfigurasi + bukan production → dilewati (dev lokal).
- * - Production tanpa konfigurasi → ditolak (wajib set env sebelum publish).
+ * Jika belum dikonfigurasi → no-op (bot-gate akan memakai CAPTCHA matematika).
  */
 export async function assertTurnstile(input: {
   token: FormDataEntryValue | string | null | undefined;
@@ -33,16 +32,8 @@ export async function assertTurnstile(input: {
 }): Promise<void> {
   const secret = process.env.TURNSTILE_SECRET?.trim() ?? "";
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
-  // Wajib hanya di production Vercel; preview/local boleh tanpa key agar uji tetap jalan.
-  const requireBot =
-    process.env.VERCEL_ENV === "production" || process.env.TURNSTILE_REQUIRED === "1";
 
   if (!secret || !siteKey) {
-    if (requireBot) {
-      throw new Error(
-        "Proteksi bot belum dikonfigurasi (TURNSTILE_SECRET / NEXT_PUBLIC_TURNSTILE_SITE_KEY).",
-      );
-    }
     return;
   }
 
