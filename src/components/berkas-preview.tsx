@@ -6,11 +6,14 @@ import { useEffect, useState } from "react";
 export function BerkasPreview({
   suratId,
   mime,
+  /** true = tampilkan PDF bertanda (arsip keluar), bukan berkas pra-TTD */
+  final = false,
 }: {
   suratId: string;
   mime: string | null;
+  final?: boolean;
 }) {
-  const berkasUrl = `/api/surat/${suratId}/berkas`;
+  const berkasUrl = `/api/surat/${suratId}/berkas${final ? "?final=1" : ""}`;
   const [src, setSrc] = useState<string | null>(null);
   const [mode, setMode] = useState<"image" | "pdf" | "error" | "loading">("loading");
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -22,6 +25,28 @@ export function BerkasPreview({
     (async () => {
       setMode("loading");
       setErrorText(null);
+
+      // PDF bertanda: langsung iframe (sudah ada QR/paraf), jangan pakai halaman pra-TTD
+      if (final) {
+        try {
+          const raw = await fetch(berkasUrl, { method: "GET" });
+          if (cancelled) return;
+          if (!raw.ok) {
+            const text = await raw.text();
+            setErrorText(text.slice(0, 200) || "Berkas bertanda tidak bisa dibaca.");
+            setMode("error");
+            return;
+          }
+          setSrc(berkasUrl);
+          setMode("pdf");
+        } catch {
+          if (!cancelled) {
+            setSrc(berkasUrl);
+            setMode("pdf");
+          }
+        }
+        return;
+      }
 
       if (mime?.startsWith("image/")) {
         if (!cancelled) {
@@ -43,7 +68,6 @@ export function BerkasPreview({
           return;
         }
 
-        // Cek berkas mentah masih bisa diunduh
         const raw = await fetch(berkasUrl, { method: "GET" });
         if (cancelled) return;
         if (!raw.ok) {
@@ -67,7 +91,7 @@ export function BerkasPreview({
       cancelled = true;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [suratId, mime, berkasUrl]);
+  }, [suratId, mime, berkasUrl, final]);
 
   if (mode === "loading") {
     return (

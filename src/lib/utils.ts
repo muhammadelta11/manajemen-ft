@@ -15,6 +15,18 @@ export function formatDate(value: Date | string | null | undefined) {
   });
 }
 
+export function formatDateTime(value: Date | string | null | undefined) {
+  if (!value) return "—";
+  const d = typeof value === "string" ? new Date(value) : value;
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 /** Nama file unduhan profesional dari perihal surat (tanpa nomor/kode teknis). */
 export function fileNameFromPerihal(perihal: string | null | undefined, ext = "pdf"): string {
   const base =

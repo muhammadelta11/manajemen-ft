@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
 import { isDekan } from "@/lib/rbac";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatDateTime } from "@/lib/utils";
 import { statusLabel } from "@/lib/surat-flow";
 import { ARAH_ARSIP, arahLabel } from "@/lib/arsip-rak";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -17,6 +17,7 @@ type ArsipRow = {
   tanggal_surat: string;
   status: string;
   arah_arsip: string | null;
+  updated_at: string | null;
   template: { nama: string } | { nama: string }[] | null;
 };
 
@@ -31,7 +32,7 @@ function namaJenis(template: ArsipRow["template"]) {
 async function loadDekanArsip(sisi: DekanArsipSisi, query: string | undefined) {
   const admin = createAdminClient();
   const fields =
-    "id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, asal_tujuan, jenis_surat";
+    "id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, asal_tujuan, jenis_surat, updated_at";
 
   const statuses = sisi === "masuk" ? [...DEKAN_MASUK] : [...DEKAN_KELUAR];
 
@@ -41,7 +42,7 @@ async function loadDekanArsip(sisi: DekanArsipSisi, query: string | undefined) {
     .eq("jenis_surat", sisi)
     .in("status", statuses)
     .is("deleted_at", null)
-    .order("tanggal_surat", { ascending: false })
+    .order("updated_at", { ascending: false })
     .limit(120);
 
   if (query) {
@@ -91,10 +92,12 @@ export default async function ArsipPage({
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("surat")
-    .select("id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, arah_arsip, template:template_id(nama)")
+    .select(
+      "id, nomor_surat, kode_tracking, perihal, tanggal_surat, status, arah_arsip, updated_at, template:template_id(nama)",
+    )
     .eq("jenis_surat", sisi)
     .is("deleted_at", null)
-    .order("tanggal_surat", { ascending: false })
+    .order("updated_at", { ascending: false })
     .limit(300);
 
   const rows = (data ?? []) as unknown as ArsipRow[];
@@ -108,24 +111,26 @@ export default async function ArsipPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Tata Usaha</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
+            Tata Usaha
+          </p>
           <h1 className="font-display text-3xl">Arsip surat</h1>
           <p className="max-w-2xl text-sm text-[var(--muted)]">
-            Surat masuk dan keluar dikelompokkan menurut rak. Backup bulanan tersedia untuk menghemat storage.
+            Daftar ringkas di menu arsip. Unduh PDF bertanda untuk surat keluar yang sudah TTD.
           </p>
         </div>
         <Link
           href="/arsip/backup"
-          className="inline-flex h-11 items-center rounded-xl bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
+          className="inline-flex h-10 items-center rounded-xl bg-[var(--brand-deep)] px-4 text-sm font-semibold text-white"
         >
           Backup bulanan
         </Link>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Link
           href="/arsip"
-          className={`rounded-full px-4 py-2 text-sm font-semibold ${
+          className={`rounded-full px-4 py-1.5 text-sm font-semibold ${
             sisi === "masuk" ? "bg-[var(--brand-deep)] text-white" : "bg-white"
           }`}
         >
@@ -133,7 +138,7 @@ export default async function ArsipPage({
         </Link>
         <Link
           href="/arsip?rak=keluar"
-          className={`rounded-full px-4 py-2 text-sm font-semibold ${
+          className={`rounded-full px-4 py-1.5 text-sm font-semibold ${
             sisi === "keluar" ? "bg-[var(--brand-deep)] text-white" : "bg-white"
           }`}
         >
@@ -141,7 +146,7 @@ export default async function ArsipPage({
         </Link>
         <Link
           href="/arsip/backup"
-          className="rounded-full border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold"
+          className="rounded-full border border-[var(--line)] bg-white px-4 py-1.5 text-sm font-semibold"
         >
           Backup
         </Link>
@@ -149,33 +154,48 @@ export default async function ArsipPage({
 
       {error ? (
         <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          Kolom rak arsip belum ada. Jalankan ulang supabase/siap-uji.sql di SQL Editor, lalu muat ulang halaman
-          ini.
+          Kolom rak arsip belum ada. Jalankan ulang supabase/siap-uji.sql di SQL Editor, lalu muat ulang
+          halaman ini.
         </p>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {groups.map((group) => (
-            <section key={group.id} className="panel p-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-lg font-semibold">{group.label}</h2>
-                <span className="text-sm text-[var(--muted)]">{group.surat.length}</span>
+            <section key={group.id} className="panel p-3">
+              <div className="flex items-baseline justify-between gap-2 px-1">
+                <h2 className="text-base font-semibold">{group.label}</h2>
+                <span className="text-xs text-[var(--muted)]">{group.surat.length}</span>
               </div>
               {group.id === "kaprodi" ? (
-                <p className="mt-1 text-xs text-[var(--muted)]">
+                <p className="mt-1 px-1 text-xs text-[var(--muted)]">
                   Wadah arsip. Alur Kaprodi menyusul; pengesahan tetap Dekan.
                 </p>
               ) : null}
-              <ul className="mt-3 space-y-2">
+              <ul className="mt-2 overflow-hidden rounded-lg border border-[var(--line)]">
                 {group.surat.length === 0 ? (
-                  <li className="text-sm text-[var(--muted)]">Rak ini masih kosong.</li>
+                  <li className="px-3 py-4 text-sm text-[var(--muted)]">Rak kosong.</li>
                 ) : (
                   group.surat.map((s) => (
-                    <li key={s.id}>
-                      <Link href={`/surat/${s.id}`} className="block rounded-lg bg-[var(--mist)] px-3 py-2">
-                        <p className="font-semibold">{s.perihal}</p>
-                        <p className="text-xs text-[var(--muted)]">
-                          {namaJenis(s.template)} · {statusLabel(s.status)} · {formatDate(s.tanggal_surat)}
-                        </p>
+                    <li key={s.id} className="border-b border-[var(--line)] last:border-0">
+                      <Link
+                        href={`/arsip/${s.id}`}
+                        className="flex items-start justify-between gap-2 px-3 py-2 hover:bg-[var(--mist)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold">{s.perihal}</p>
+                          <p className="truncate text-xs text-[var(--muted)]">
+                            {namaJenis(s.template)} · {s.kode_tracking ?? s.nomor_surat}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right text-[11px] text-[var(--muted)]">
+                          <p>
+                            {sisi === "keluar"
+                              ? formatDateTime(s.updated_at ?? s.tanggal_surat)
+                              : formatDate(s.tanggal_surat)}
+                          </p>
+                          <p className="font-semibold text-[var(--brand-deep)]">
+                            {statusLabel(s.status)}
+                          </p>
+                        </div>
                       </Link>
                     </li>
                   ))
@@ -184,13 +204,16 @@ export default async function ArsipPage({
             </section>
           ))}
           {lain.length > 0 ? (
-            <section className="panel p-4">
-              <h2 className="text-lg font-semibold">{arahLabel(null)}</h2>
-              <ul className="mt-3 space-y-2">
+            <section className="panel p-3">
+              <h2 className="px-1 text-base font-semibold">{arahLabel(null)}</h2>
+              <ul className="mt-2 overflow-hidden rounded-lg border border-[var(--line)]">
                 {lain.map((s) => (
-                  <li key={s.id}>
-                    <Link href={`/surat/${s.id}`} className="block rounded-lg bg-[var(--mist)] px-3 py-2">
-                      <p className="font-semibold">{s.perihal}</p>
+                  <li key={s.id} className="border-b border-[var(--line)] last:border-0">
+                    <Link
+                      href={`/arsip/${s.id}`}
+                      className="block truncate px-3 py-2 text-sm font-semibold hover:bg-[var(--mist)]"
+                    >
+                      {s.perihal}
                     </Link>
                   </li>
                 ))}
