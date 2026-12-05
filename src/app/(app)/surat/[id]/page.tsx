@@ -851,12 +851,26 @@ function ActionPanel({
   if (!isMasuk && status === "terbit" && tu) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Penerbitan & distribusi</h2>
-        <p className="mt-1 text-sm text-stone-600">Dokumen telah disahkan. Terbitkan untuk arsip final.</p>
-        <form action={terbitkanAction} className="mt-3">
-          {hidden}
-          <SubmitButton pendingLabel="Menerbitkan…">Terbitkan & arsipkan</SubmitButton>
-        </form>
+        <h2 className="text-xl font-bold">Kirim surat & arsipkan</h2>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-sm text-stone-700">
+          <li>
+            Unduh <strong>PDF bertanda</strong> (paraf WD + TTD/QR Dekan) dari kotak hijau di atas.
+          </li>
+          <li>Kirim file itu ke tujuan (email, WhatsApp, atau cetak lalu serahkan).</li>
+          <li>Setelah dikirim, tekan tombol di bawah untuk menandai arsip permanen.</li>
+        </ol>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a
+            href={`/api/surat/${suratId}/signed`}
+            className="inline-flex h-10 items-center rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white"
+          >
+            Unduh PDF bertanda
+          </a>
+          <form action={terbitkanAction}>
+            {hidden}
+            <SubmitButton pendingLabel="Mengarsipkan…">Terbitkan & arsipkan</SubmitButton>
+          </form>
+        </div>
       </section>
     );
   }

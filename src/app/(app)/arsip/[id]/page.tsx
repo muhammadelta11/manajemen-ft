@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/session";
+import { isTU } from "@/lib/rbac";
 import { canViewSurat } from "@/lib/surat-access";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { statusLabel } from "@/lib/surat-flow";
@@ -50,8 +51,10 @@ export default async function ArsipDetailPage({
   const previewUrl = `/api/surat/${id}/berkas${berkasQs ? `?${berkasQs}` : ""}`;
   const unduhUrl = `/api/surat/${id}/berkas?${berkasQs ? `${berkasQs}&` : ""}unduh=1`;
 
+  const perluDistribusi = Boolean(isTU(user) && isKeluar && surat.status === "terbit");
+
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-4 px-0 sm:space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link href={backHref} className="text-sm font-semibold text-[var(--brand-deep)] underline">
           ← Kembali ke arsip
@@ -59,11 +62,31 @@ export default async function ArsipDetailPage({
         <Badge>{statusLabel(surat.status)}</Badge>
       </div>
 
+      {perluDistribusi ? (
+        <section className="rounded-2xl border border-teal-200 bg-teal-50/80 p-4 sm:p-5">
+          <h2 className="text-base font-bold text-teal-950">Cara kirim setelah TTD Dekan</h2>
+          <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-sm text-teal-950/90">
+            <li>Unduh PDF bertanda di bawah (atau dari tombol unduh).</li>
+            <li>Kirim file itu ke tujuan (email, WA, atau cetak &amp; serahkan).</li>
+            <li>
+              Buka detail surat aktif → tekan <strong>Terbitkan &amp; arsipkan</strong> agar status
+              jadi arsip permanen.
+            </li>
+          </ol>
+          <Link
+            href={`/surat/${surat.id}`}
+            className="mt-3 inline-flex h-10 items-center rounded-xl bg-teal-800 px-4 text-sm font-semibold text-white"
+          >
+            Buka untuk distribusi / arsipkan
+          </Link>
+        </section>
+      ) : null}
+
       <header className="space-y-1">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">
           Arsip · Surat {isKeluar ? "keluar" : "masuk"}
         </p>
-        <h1 className="font-display text-2xl leading-snug">{surat.perihal}</h1>
+        <h1 className="font-display text-xl leading-snug sm:text-2xl">{surat.perihal}</h1>
         <p className="text-sm text-[var(--muted)]">
           {surat.kode_tracking ?? surat.nomor_surat}
           {surat.asal_tujuan ? ` · ${isKeluar ? "Kepada" : "Dari"} ${surat.asal_tujuan}` : null}
