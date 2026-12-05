@@ -1,36 +1,28 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { Download } from "lucide-react";
 import { kirimSuratAplikasiAction } from "@/app/actions/kirim-publik";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { KEPERLUAN_SURAT, PEMOHON_JENIS, type PemohonJenis } from "@/lib/kirim-meta";
 import { BotGateField } from "@/components/simple-captcha-field";
-
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
-
-function isInstalledPwa() {
-  if (typeof window === "undefined") return false;
-  const modes = ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"] as const;
-  if (modes.some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches)) return true;
-  return (
-    "standalone" in navigator &&
-    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-  );
-}
-
-function platformHint(): "ios" | "android" | "desktop" {
-  const ua = navigator.userAgent;
-  if (/iphone|ipad|ipod/i.test(ua)) return "ios";
-  if (/android/i.test(ua)) return "android";
-  return "desktop";
-}
+import {
+  getCachedInstallPrompt,
+  isStandalonePwa,
+  platformInstallHint,
+  runInstallPrompt,
+  startInstallPromptCapture,
+  subscribeInstallPrompt,
+  type BeforeInstallPromptEvent,
+} from "@/lib/pwa-install-prompt";
 
 export function KirimAplikasi() {
+  const searchParams = useSearchParams();
+  const focusInstall = searchParams.get("install") === "1";
+
   const [installed, setInstalled] = useState(false);
   const [ready, setReady] = useState(false);
   const [hint, setHint] = useState<"ios" | "android" | "desktop">("desktop");
@@ -43,25 +35,23 @@ export function KirimAplikasi() {
   const [pending, start] = useTransition();
 
   useEffect(() => {
+    startInstallPromptCapture();
     const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
-    setHint(platformHint());
-    setInstalled(isInstalledPwa() || local);
+    setHint(platformInstallHint());
+    setInstalled(isStandalonePwa() || local);
     setReady(true);
+    setPrompt(getCachedInstallPrompt());
 
-    const onPrompt = (e: Event) => {
-      e.preventDefault();
-      setPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener("beforeinstallprompt", onPrompt);
+    const unsub = subscribeInstallPrompt((event) => setPrompt(event));
 
     const media = window.matchMedia("(display-mode: standalone)");
     const onMode = () => {
-      if (isInstalledPwa()) setInstalled(true);
+      if (isStandalonePwa()) setInstalled(true);
     };
     media.addEventListener?.("change", onMode);
 
     return () => {
-      window.removeEventListener("beforeinstallprompt", onPrompt);
+      unsub();
       media.removeEventListener?.("change", onMode);
     };
   }, []);
@@ -100,13 +90,11 @@ export function KirimAplikasi() {
   }
 
   async function pasangAplikasi() {
-    if (!prompt) return;
-    await prompt.prompt();
-    const choice = await prompt.userChoice;
-    setPrompt(null);
+    const choice = await runInstallPrompt();
+    setPrompt(getCachedInstallPrompt());
     if (choice.outcome === "accepted") {
       setJustInstalled(true);
-      if (isInstalledPwa()) setInstalled(true);
+      if (isStandalonePwa()) setInstalled(true);
     }
   }
 
@@ -141,23 +129,25 @@ export function KirimAplikasi() {
   }
 
   if (!installed) {
-    const deskripsi =
-      hint === "desktop"
-        ? "Mengirim surat ke Tata Usaha hanya dari aplikasi yang terpasang (bukan tab browser biasa). Di Chrome atau Edge Windows/macOS: ikon pasang di bilah alamat, atau menu ⋮ → Pasang Manajemen FT / Pasang aplikasi."
+    const canOneTap = Boolean(prompt);
+    const deskripsi = canOneTap
+      ? "Ketuk Pasang untuk memasang di HP atau laptop (sama seperti di dashboard). Setelah terpasang, buka dari ikon aplikasi — bukan tab browser."
+      : hint === "desktop"
+        ? "Mengirim surat hanya dari aplikasi yang terpasang. Di Chrome/Edge: ikon Pasang di bilah alamat, atau menu ⋮ → Pasang aplikasi — sama seperti di dashboard."
         : hint === "ios"
           ? "Mengirim surat hanya dari aplikasi di layar utama. Di Safari: Bagikan → Tambah ke Layar Utama, lalu buka dari ikon itu."
-          : "Mengirim surat ke Tata Usaha hanya dari aplikasi Android Manajemen FT, bukan dari browser biasa. Di Chrome: menu ⋮ lalu Pasang aplikasi atau Tambahkan ke layar utama.";
+          : "Mengirim surat hanya dari aplikasi yang terpasang. Di Chrome: menu ⋮ → Pasang aplikasi / Tambahkan ke layar utama.";
 
     const fallback =
       hint === "desktop"
-        ? "Di Chrome/Edge desktop: klik ikon Pasang (⊕ / komputer) di kanan bilah alamat, atau menu ⋮ → Pasang aplikasi. Setelah terpasang, buka jendela aplikasi itu — bukan tab browser."
+        ? "Di Chrome/Edge: klik ikon Pasang di bilah alamat atau menu ⋮ → Pasang aplikasi. Lalu buka jendela aplikasi itu."
         : hint === "ios"
-          ? "Buka halaman ini di Safari, lalu Bagikan → Tambah ke Layar Utama."
-          : "Buka halaman ini di Chrome Android, lalu pasang aplikasinya.";
+          ? "Buka di Safari → Bagikan → Tambah ke Layar Utama."
+          : "Di Chrome Android: menu ⋮ → Pasang aplikasi.";
 
     return (
-      <div className="rounded-2xl bg-white p-6">
-        <h2 className="text-xl font-bold">Pasang aplikasinya dulu</h2>
+      <div className={`rounded-2xl bg-white p-6${focusInstall ? " ring-2 ring-[#c9a227] ring-offset-2" : ""}`}>
+        <h2 className="text-xl font-bold">Pasang Manajemen FT</h2>
         <p className="mt-2 text-sm text-stone-600">{deskripsi}</p>
         {justInstalled ? (
           <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
@@ -165,13 +155,14 @@ export function KirimAplikasi() {
             jendela aplikasi itu.
           </p>
         ) : null}
-        {prompt ? (
+        {canOneTap ? (
           <button
             type="button"
-            className="mt-4 h-11 rounded-xl bg-[#0b3d4a] px-4 text-sm font-semibold text-white"
+            className="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#0b3d4a] px-4 text-sm font-semibold text-white"
             onClick={() => void pasangAplikasi()}
           >
-            Pasang aplikasi
+            <Download size={16} />
+            Pasang
           </button>
         ) : (
           <p className="mt-4 text-sm text-stone-500">{fallback}</p>

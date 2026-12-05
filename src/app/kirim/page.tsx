@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { KirimAplikasi } from "@/components/kirim-aplikasi";
 import { PublicHomeLink } from "@/components/public-home-link";
@@ -46,7 +47,9 @@ export default function KirimPage() {
           Surat kertas tetap diserahkan ke loket TU — halaman ini hanya untuk softfile.
         </p>
 
-        <KirimAplikasi />
+        <Suspense fallback={null}>
+          <KirimAplikasi />
+        </Suspense>
         <PublicHomeLink
           links={[
             { href: "/lacak", label: "Lacak surat" },

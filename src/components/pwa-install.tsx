@@ -3,39 +3,19 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Download, X, Bell } from "lucide-react";
+import {
+  clearCachedInstallPrompt,
+  getCachedInstallPrompt,
+  installDeepLink,
+  isStandalonePwa,
+  platformInstallHint,
+  runInstallPrompt,
+  startInstallPromptCapture,
+  subscribeInstallPrompt,
+  type BeforeInstallPromptEvent,
+} from "@/lib/pwa-install-prompt";
 
-type BeforeInstallPromptEvent = Event & {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-};
-
-/** Event install hanya sekali — simpan agar tombol Pasang tetap ada setelah navigasi. */
-let cachedInstallPrompt: BeforeInstallPromptEvent | null = null;
-
-function isStandalone() {
-  if (typeof window === "undefined") return false;
-  const modes = ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"] as const;
-  if (modes.some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches)) return true;
-  return (
-    "standalone" in navigator &&
-    Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
-  );
-}
-
-function isMobileUa() {
-  return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
-}
-
-function platformHint(): "ios" | "android" | "desktop" {
-  const ua = navigator.userAgent;
-  const isIos = /iphone|ipad|ipod/i.test(ua);
-  const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
-  if (isIos && isSafari) return "ios";
-  if (/android/i.test(ua) || isMobileUa()) return "android";
-  return "desktop";
-}
-
-async function showInstallSystemNotification() {
+async function showInstallSystemNotification(pathname: string) {
   if (!("Notification" in window) || !("serviceWorker" in navigator)) return false;
   let perm = Notification.permission;
   if (perm === "default") {
@@ -43,20 +23,24 @@ async function showInstallSystemNotification() {
   }
   if (perm !== "granted") return false;
 
+  const url = installDeepLink(pathname);
   const reg = await navigator.serviceWorker.ready;
   await reg.showNotification("Pasang Manajemen FT", {
-    body: "Ketuk notifikasi ini, lalu tekan Pasang di layar.",
+    body: "Ketuk di sini, lalu tekan Pasang — sama seperti di dashboard.",
     icon: "/icons/icon-192.png",
     badge: "/icons/icon-192.png",
     tag: "mft-install",
     renotify: true,
-    data: { url: "/?install=1", action: "install" },
+    data: { url, action: "install" },
+    actions: [{ action: "install", title: "Pasang" }],
   });
   return true;
 }
 
 export function PwaRegister() {
   useEffect(() => {
+    startInstallPromptCapture();
+
     if (!("serviceWorker" in navigator)) return;
 
     const host = location.hostname;
@@ -87,7 +71,7 @@ export function PwaRegister() {
   return null;
 }
 
-/** Banner pasang app — muncul lagi setiap refresh / pindah halaman (HP & laptop). */
+/** Banner pasang app — perilaku sama di publik & dashboard. */
 export function PwaInstallBanner() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -101,41 +85,44 @@ export function PwaInstallBanner() {
   const [focusInstall, setFocusInstall] = useState(false);
 
   useEffect(() => {
-    if (isStandalone()) return;
-
-    const onBip = (e: Event) => {
-      e.preventDefault();
-      cachedInstallPrompt = e as BeforeInstallPromptEvent;
-      setDeferred(cachedInstallPrompt);
-      setHint(null);
-      setVisible(true);
-    };
-    window.addEventListener("beforeinstallprompt", onBip);
-    if (cachedInstallPrompt) setDeferred(cachedInstallPrompt);
-    return () => window.removeEventListener("beforeinstallprompt", onBip);
+    startInstallPromptCapture();
+    if (isStandalonePwa()) return;
+    return subscribeInstallPrompt((event) => {
+      setDeferred(event);
+      if (event) {
+        setHint(null);
+        setVisible(true);
+      }
+    });
   }, []);
 
   useEffect(() => {
-    if (isStandalone()) {
+    if (isStandalonePwa()) {
       setVisible(false);
       return;
     }
 
+    // /kirim punya kartu Pasang inline — hindari dobel, kecuali dibuka dari notif install
     const fromInstallLink =
       wantInstall || (typeof window !== "undefined" && location.hash === "#install");
     setFocusInstall(fromInstallLink);
 
-    const platform = platformHint();
-    const delay = fromInstallLink ? 200 : platform === "ios" ? 600 : 500;
+    if (pathname.startsWith("/kirim") && !fromInstallLink) {
+      setVisible(false);
+      return;
+    }
+
+    const platform = platformInstallHint();
+    const delay = fromInstallLink ? 200 : platform === "ios" ? 600 : 400;
     const timer = window.setTimeout(() => {
-      if (cachedInstallPrompt) {
-        setDeferred(cachedInstallPrompt);
+      const promptEvent = getCachedInstallPrompt();
+      if (promptEvent) {
+        setDeferred(promptEvent);
         setHint(null);
         setVisible(true);
         return;
       }
-      // Chrome/Edge: tanpa beforeinstallprompt biasanya sudah terpasang — jangan suruh install lagi
-      // (itu yang bikin app dobel). iOS & ?install=1 tetap tampilkan petunjuk.
+      // Tanpa BIP: iOS / deep-link install tetap petunjuk; Chrome biasanya sudah terpasang
       if (platform === "ios" || fromInstallLink) {
         setHint(platform);
         setVisible(true);
@@ -146,6 +133,24 @@ export function PwaInstallBanner() {
 
     return () => window.clearTimeout(timer);
   }, [pathname, wantInstall]);
+
+  useEffect(() => {
+    function onMessage(ev: MessageEvent) {
+      if (ev.data?.type !== "mft-install-focus") return;
+      if (isStandalonePwa()) return;
+      setFocusInstall(true);
+      const promptEvent = getCachedInstallPrompt();
+      if (promptEvent) {
+        setDeferred(promptEvent);
+        setHint(null);
+      } else {
+        setHint(platformInstallHint());
+      }
+      setVisible(true);
+    }
+    navigator.serviceWorker?.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
+  }, []);
 
   function dismiss() {
     setVisible(false);
@@ -159,12 +164,8 @@ export function PwaInstallBanner() {
   }
 
   async function install() {
-    const promptEvent = deferred ?? cachedInstallPrompt;
-    if (!promptEvent) return;
-    await promptEvent.prompt();
-    const choice = await promptEvent.userChoice;
+    const choice = await runInstallPrompt();
     if (choice.outcome === "accepted") {
-      cachedInstallPrompt = null;
       setDeferred(null);
     }
     dismiss();
@@ -173,7 +174,7 @@ export function PwaInstallBanner() {
   async function remindViaNotification() {
     setNotifMsg(null);
     try {
-      const ok = await showInstallSystemNotification();
+      const ok = await showInstallSystemNotification(pathname || "/");
       setNotifMsg(
         ok
           ? "Notifikasi terkirim. Ketuk notifikasi itu, lalu tekan Pasang di banner."
@@ -184,7 +185,7 @@ export function PwaInstallBanner() {
     }
   }
 
-  if (!visible || isStandalone()) return null;
+  if (!visible || isStandalonePwa()) return null;
 
   const canOneTap = Boolean(deferred);
   const copy = canOneTap
@@ -236,3 +237,5 @@ export function PwaInstallBanner() {
     </div>
   );
 }
+
+export { clearCachedInstallPrompt, getCachedInstallPrompt, runInstallPrompt, isStandalonePwa };
