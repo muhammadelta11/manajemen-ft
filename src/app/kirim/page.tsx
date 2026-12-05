@@ -18,14 +18,40 @@ export default function KirimPage() {
           Fakultas Teknik · Unwahas
         </p>
         <h1 className="font-display mt-2 text-center text-3xl text-white">Kirim surat</h1>
-        <p className="mb-5 mt-1 text-center text-sm text-white/70">
-          Softfile untuk Tata Usaha. Surat kertas tetap diserahkan langsung ke loket.
+        <p className="mt-1 text-center text-sm text-white/70">
+          Softfile masuk ke antrean Tata Usaha. Bukan chat — Anda dapat kode lacak setelah kirim.
         </p>
+
+        <ol className="mb-5 mt-4 space-y-2 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 text-sm text-white/90">
+          <li className="flex gap-2">
+            <span className="font-bold text-[#c9a227]">1.</span>
+            <span>Isi data &amp; unggah PDF/foto surat → dapat kode pelacakan.</span>
+          </li>
+          <li className="flex gap-2">
+            <span className="font-bold text-[#c9a227]">2.</span>
+            <span>TU sortir &amp; teruskan ke pejabat bila perlu (disposisi / balasan).</span>
+          </li>
+          <li className="flex gap-2">
+            <span className="font-bold text-[#c9a227]">3.</span>
+            <span>
+              Pantau di{" "}
+              <a href="/lacak" className="font-semibold underline underline-offset-2">
+                Lacak
+              </a>{" "}
+              dengan kode. Balasan resmi (jika ada) lewat TU, bukan di halaman ini.
+            </span>
+          </li>
+        </ol>
+
+        <p className="mb-4 text-center text-xs text-white/55">
+          Surat kertas tetap diserahkan ke loket TU — halaman ini hanya untuk softfile.
+        </p>
+
         <KirimAplikasi />
         <PublicHomeLink
           links={[
+            { href: "/lacak", label: "Lacak surat" },
             { href: "/cek", label: "Cek keaslian" },
-            { href: "/lacak", label: "Lacak" },
           ]}
         />
       </div>

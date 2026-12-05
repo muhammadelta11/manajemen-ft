@@ -69,7 +69,10 @@ export function KirimAplikasi() {
   if (kode) {
     return (
       <div className="rounded-2xl bg-white p-6 text-center">
-        <p className="text-sm text-stone-500">Surat terkirim. Salin kode ini sebelum menutup halaman.</p>
+        <p className="text-sm font-semibold text-emerald-800">Surat diterima TU</p>
+        <p className="mt-1 text-sm text-stone-600">
+          Simpan kode di bawah. Tanpa kode, status sulit dilacak.
+        </p>
         <p className="mt-3 font-mono text-xl font-bold tracking-wide">{kode}</p>
         <button
           type="button"
@@ -78,10 +81,17 @@ export function KirimAplikasi() {
         >
           {tersalin ? "Kode tersalin" : "Salin kode pelacakan"}
         </button>
-        <p className="mt-3 text-xs text-stone-500">Tempel di catatan atau chat WhatsApp Anda. Kode ini yang dipakai di halaman Lacak.</p>
-        <a href={`/lacak?kode=${kode}`} className="mt-3 inline-block text-sm font-semibold text-teal-800 underline">
-          Lacak status
+        <a
+          href={`/lacak?kode=${kode}`}
+          className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-xl border border-teal-700 text-sm font-semibold text-teal-900"
+        >
+          Lacak status sekarang
         </a>
+        <ul className="mt-4 space-y-1.5 text-left text-xs leading-snug text-stone-600">
+          <li>· TU akan sortir, lalu meneruskan ke pejabat bila perlu.</li>
+          <li>· Tidak semua surat mendapat balasan tertulis — ikut disposisi pimpinan.</li>
+          <li>· Jika ada surat keluar balasan, TU yang menyerahkan/mengirim file resmi.</li>
+        </ul>
       </div>
     );
   }
@@ -113,13 +123,13 @@ export function KirimAplikasi() {
 
   return (
     <form action={onSubmit} className="space-y-3 rounded-2xl bg-white p-6">
-      <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950">
-        <p className="font-semibold">Agar surat terkirim</p>
+      <div className="rounded-xl border border-teal-200 bg-teal-50/80 px-3 py-3 text-sm text-teal-950">
+        <p className="font-semibold">Yang perlu Anda ketahui</p>
         <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[13px] leading-snug">
-          <li>Pilih asal pengirim: mahasiswa, dosen/tendik, atau orang luar.</li>
-          <li>Isi identitas kampus atau nama instansi sesuai pilihan.</li>
-          <li>Isi ditujukan ke siapa, jenis keperluan, lalu perihal yang jelas.</li>
-          <li>Lampiran hanya PDF, JPG, atau PNG, maksimal 8 MB.</li>
+          <li>Ini pengiriman softfile ke TU — bukan chat dan bukan tanda tangan digital.</li>
+          <li>Setelah kirim Anda mendapat <strong>kode lacak</strong>; pantau di menu Lacak.</li>
+          <li>Balasan resmi (jika diminta pejabat) dibuat TU sebagai surat keluar terpisah.</li>
+          <li>File: PDF/JPG/PNG, maks. 8 MB. Perihal &amp; tujuan diisi jelas.</li>
         </ul>
       </div>
 
