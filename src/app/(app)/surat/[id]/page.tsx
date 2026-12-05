@@ -269,12 +269,8 @@ export default async function SuratDetailPage({
       </div>
 
       {isMasuk && Boolean((surat as { mengharapkan_balasan?: boolean | null }).mengharapkan_balasan) ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p className="font-semibold">Pengirim mengharapkan surat balasan resmi</p>
-          <p className="mt-1 text-[13px] leading-snug text-amber-900/90">
-            Contoh: izin magang, surat keterangan, atau pengajuan yang butuh jawaban tertulis. Setelah
-            disposisi pimpinan, TU membuat surat keluar balasan lalu mengirimkannya ke pemohon.
-          </p>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
+          Pengirim meminta surat balasan resmi
         </div>
       ) : null}
 
@@ -456,10 +452,7 @@ export default async function SuratDetailPage({
 
       {isMasuk && (instruksiDekan || instruksiWd) ? (
         <section className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-5">
-          <h2 className="text-lg font-semibold text-indigo-950">Instruksi pejabat (internal)</h2>
-          <p className="mt-1 text-sm text-indigo-900/80">
-            Catatan ini untuk TU/WD — tidak tampil di halaman lacak pengirim.
-          </p>
+          <h2 className="text-lg font-semibold text-indigo-950">Instruksi pejabat</h2>
           <div className="mt-4 space-y-3">
             {instruksiDekan ? (
               <div className="rounded-xl border border-indigo-100 bg-white p-4">
@@ -518,7 +511,7 @@ export default async function SuratDetailPage({
         <section className="rounded-xl border border-emerald-800/20 bg-emerald-50/60 p-5">
           <h2 className="text-lg font-bold text-emerald-900">Dokumen final</h2>
           <p className="mt-1 text-sm text-emerald-900/80">
-            PDF surat asli dengan paraf &amp; QR di halaman yang sama (tanpa lembar tambahan).
+            Unduh PDF yang sudah ditandatangani.
           </p>
           <a
             href={`/api/surat/${surat.id}/signed`}
@@ -728,10 +721,7 @@ function ActionPanel({
     return (
       <section className={`${panel} space-y-5`}>
         <div>
-          <h2 className="text-xl font-bold">Disposisi ke Wakil Dekan</h2>
-          <p className="mt-1 text-sm text-stone-600">
-            Pilih WD untuk tindak lanjut / buat balasan, atau arsipkan jika hanya untuk diketahui.
-          </p>
+          <h2 className="text-xl font-bold">Disposisi</h2>
           <form action={disposisiDekanAction} className="mt-4 space-y-3">
             {hidden}
             {wdSelect}
@@ -740,26 +730,19 @@ function ActionPanel({
               <Input id="batasWaktu" name="batasWaktu" type="date" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="catatan">Catatan disposisi</Label>
+              <Label htmlFor="catatan">Catatan</Label>
               <Textarea id="catatan" name="catatan" required />
             </div>
             <SubmitButton pendingLabel="Mengirim…">Kirim disposisi</SubmitButton>
           </form>
         </div>
         <div className="border-t border-stone-200 pt-4">
-          <h3 className="font-semibold text-stone-900">Untuk diketahui / arsipkan</h3>
-          <p className="mt-1 text-sm text-stone-600">
-            Tanpa disposisi WD dan tanpa surat balasan. Status langsung selesai.
-          </p>
+          <h3 className="font-semibold text-stone-900">Arsipkan</h3>
           <form action={arsipkanDekanAction} className="mt-3 space-y-3">
             {hidden}
             <div className="space-y-1.5">
               <Label htmlFor="catatanArsip">Catatan (opsional)</Label>
-              <Textarea
-                id="catatanArsip"
-                name="catatan"
-                placeholder="Untuk diketahui — tidak perlu balasan."
-              />
+              <Textarea id="catatanArsip" name="catatan" placeholder="Untuk diketahui" />
             </div>
             <SubmitButton variant="secondary" pendingLabel="Mengarsipkan…">
               Arsipkan tanpa disposisi
@@ -773,40 +756,25 @@ function ActionPanel({
   if (isMasuk && status === "di_wd" && (wd ? wdAssigned : user.role === "super_admin")) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Tindak lanjut Wakil Dekan</h2>
-        <p className="mt-1 text-sm text-stone-600">
-          Pilih apakah TU harus membuat balasan, atau cukup mengarsipkan. Catatan tampil di meja TU,
-          tidak ke pengirim.
-        </p>
+        <h2 className="text-xl font-bold">Tindak lanjut</h2>
         <form action={tindakLanjutWdAction} className="mt-4 space-y-3">
           {hidden}
           <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold text-stone-800">Instruksi</legend>
-            <label className="flex items-start gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
-              <input type="radio" name="aksiWd" value="balasan" defaultChecked className="mt-1" />
-              <span>
-                <strong>Buat balasan</strong>
-                <span className="block text-stone-600">TU membuat surat keluar terkait surat ini.</span>
-              </span>
+            <legend className="text-sm font-semibold text-stone-800">Instruksi untuk TU</legend>
+            <label className="flex items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+              <input type="radio" name="aksiWd" value="balasan" defaultChecked />
+              <strong>Buat balasan</strong>
             </label>
-            <label className="flex items-start gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
-              <input type="radio" name="aksiWd" value="arsip" className="mt-1" />
-              <span>
-                <strong>Arsip saja</strong>
-                <span className="block text-stone-600">Tidak perlu surat keluar; TU finalisasi arsip.</span>
-              </span>
+            <label className="flex items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+              <input type="radio" name="aksiWd" value="arsip" />
+              <strong>Arsip saja</strong>
             </label>
           </fieldset>
           <div className="space-y-1.5">
-            <Label htmlFor="catatan">Catatan untuk TU</Label>
-            <Textarea
-              id="catatan"
-              name="catatan"
-              required
-              placeholder="Contoh: Buatkan surat keluar balasan kepada pemohon…"
-            />
+            <Label htmlFor="catatan">Catatan</Label>
+            <Textarea id="catatan" name="catatan" required placeholder="Instruksi singkat untuk TU" />
           </div>
-          <SubmitButton pendingLabel="Menyimpan…">Selesaikan & kembalikan ke TU</SubmitButton>
+          <SubmitButton pendingLabel="Menyimpan…">Kembalikan ke TU</SubmitButton>
         </form>
       </section>
     );
@@ -864,9 +832,6 @@ function ActionPanel({
     return (
       <section className={panel}>
         <h2 className="text-xl font-bold">Minta balasan ulang</h2>
-        <p className="mt-1 text-sm text-stone-600">
-          Jika TU perlu membuat surat keluar balasan lagi, kirim permintaan baru.
-        </p>
         <form action={mintaBalasanLagiAction} className="mt-4 space-y-3">
           {hidden}
           <div className="space-y-1.5">
@@ -878,7 +843,7 @@ function ActionPanel({
               defaultValue="Mohon buatkan surat keluar balasan."
             />
           </div>
-          <SubmitButton pendingLabel="Mengirim…">Minta TU buat balasan lagi</SubmitButton>
+          <SubmitButton pendingLabel="Mengirim…">Minta balasan lagi</SubmitButton>
         </form>
       </section>
     );
@@ -913,20 +878,14 @@ function ActionPanel({
   if (!isMasuk && status === "verifikasi_wd" && (wd ? wdAssigned : user.role === "super_admin")) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Paraf internal</h2>
-        <p className="mt-1 text-sm text-stone-600">
-          Atur posisi paraf di halaman surat asli. Bukan pengesahan — QR verifikasi ditempel Dekan nanti di halaman yang sama.
-        </p>
+        <h2 className="text-xl font-bold">Paraf</h2>
         {!hasParafMark ? (
           <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-            <p className="font-semibold">Tanda paraf belum dibuat.</p>
-            <p className="mt-1">
-              Gambar dulu di{" "}
-              <Link href={`/profil?butuh=paraf&kembali=/surat/${suratId}`} className="font-semibold underline">
-                Pengaturan → Tanda paraf
-              </Link>
-              , lalu kembali ke surat ini untuk memaraf.
-            </p>
+            Buat tanda paraf di{" "}
+            <Link href={`/profil?butuh=paraf&kembali=/surat/${suratId}`} className="font-semibold underline">
+              Pengaturan
+            </Link>{" "}
+            dulu.
           </div>
         ) : null}
         {hasParafMark ? (
@@ -934,8 +893,8 @@ function ActionPanel({
             {hidden}
             <StampLayoutPanel
               fieldPrefix="paraf"
-              title="Tata letak paraf pada surat"
-              hint="Geser tanda paraf di atas pratinjau halaman asli. Posisi ini yang akan dicap saat Dekan mengesahkan."
+              title="Posisi paraf"
+              hint="Geser paraf pada pratinjau."
               initial={parafLayoutAwal}
               suratId={suratId}
               berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
@@ -945,14 +904,10 @@ function ActionPanel({
             />
             <SubmitButton pendingLabel="Memaraf…">Paraf & teruskan ke Dekan</SubmitButton>
           </form>
-        ) : (
-          <div className="mt-4 rounded-lg border border-dashed border-stone-300 p-3 text-sm text-stone-500">
-            Tombol paraf aktif setelah tanda paraf disimpan.
-          </div>
-        )}
+        ) : null}
         <form action={kembalikanRevisiAction} className="mt-4 space-y-2">
           {hidden}
-          <Label htmlFor="catatan">Kembalikan dengan catatan revisi</Label>
+          <Label htmlFor="catatan">Catatan revisi</Label>
           <Textarea id="catatan" name="catatan" required />
           <SubmitButton variant="secondary" pendingLabel="Mengirim…">
             Kembalikan untuk revisi
@@ -965,20 +920,13 @@ function ActionPanel({
   if (!isMasuk && status === "pengesahan_dekan" && dekan) {
     return (
       <section className={panel}>
-        <h2 className="text-xl font-bold">Pengesahan & tanda tangan digital</h2>
-        <p className="mt-1 text-sm text-stone-600">
-          Paraf WD sudah di atas surat. Atur posisi QR, lalu konfirmasi passkey untuk mengesahkan — tanpa halaman tambahan.
-        </p>
+        <h2 className="text-xl font-bold">Pengesahan</h2>
         <form action={sahkanDekanAction} className="mt-4 space-y-4">
           {hidden}
           <StampLayoutPanel
             fieldPrefix="qr"
-            title="Tata letak QR pada surat"
-            hint={
-              parafOverlays.length
-                ? `Paraf WD (${parafOverlays.map((o) => o.label).join(", ")}) terlihat di pratinjau. Geser kotak QR agar tidak bertabrakan.`
-                : "Belum ada paraf WD pada surat ini. Tetap bisa tempel QR."
-            }
+            title="Posisi QR"
+            hint={parafOverlays.length ? "Geser QR agar tidak menutupi paraf." : "Tempel QR di sini."}
             initial={qrLayoutAwal}
             suratId={suratId}
             berkasUrl={punyaBerkas ? `/api/surat/${suratId}/berkas` : null}
@@ -988,11 +936,9 @@ function ActionPanel({
           />
           <PasskeyUnlock hasCredential={hasPasskey} expiresAt={passkeyExpires} />
           {passkeyExpires ? (
-            <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR + paraf</SubmitButton>
+            <SubmitButton pendingLabel="Menandatangani…">Sahkan & tempel QR</SubmitButton>
           ) : (
-            <p className="text-sm text-amber-800">
-              Konfirmasi passkey di atas dulu — baru tombol pengesahan aktif.
-            </p>
+            <p className="text-sm text-amber-800">Konfirmasi passkey terlebih dahulu.</p>
           )}
         </form>
       </section>

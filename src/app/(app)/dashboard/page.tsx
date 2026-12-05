@@ -6,7 +6,7 @@ import {
 } from "@/components/ManajemenFTDashboard";
 import { requireUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isDekan, type SessionUser } from "@/lib/rbac";
+import { isDekan, isWakilDekan, type SessionUser } from "@/lib/rbac";
 
 export const instant = false;
 
@@ -210,6 +210,73 @@ async function buildDashboard(user: SessionUser) {
       quickActions,
       activities,
       attentionText: `${open.count ?? 0} surat sedang berjalan`,
+      attentionHref: "/disposisi",
+    };
+  }
+
+  if (isWakilDekan(user)) {
+    const [paraf, disposisi] = await Promise.all([
+      admin
+        .from("surat")
+        .select("id", { count: "exact", head: true })
+        .eq("assigned_wd_id", user.id)
+        .eq("status", "verifikasi_wd")
+        .is("deleted_at", null),
+      admin
+        .from("surat")
+        .select("id", { count: "exact", head: true })
+        .eq("assigned_wd_id", user.id)
+        .eq("status", "di_wd")
+        .is("deleted_at", null),
+    ]);
+    const nParaf = paraf.count ?? 0;
+    const nDisposisi = disposisi.count ?? 0;
+    const nAksi = nParaf + nDisposisi;
+
+    return {
+      primaryCta: "/disposisi",
+      stats: [
+        {
+          label: "Perlu tindakan",
+          value: nAksi,
+          delta: nAksi ? "Menunggu Anda" : "Kosong",
+          icon: "clipboard" as const,
+          tone: "orange" as const,
+          href: "/disposisi",
+        },
+        {
+          label: "Paraf keluar",
+          value: nParaf,
+          delta: "Siap diparaf",
+          icon: "check" as const,
+          tone: "green" as const,
+          href: "/disposisi",
+        },
+        {
+          label: "Disposisi masuk",
+          value: nDisposisi,
+          delta: "Tindak lanjut",
+          icon: "send" as const,
+          tone: "purple" as const,
+          href: "/disposisi",
+        },
+        {
+          label: "Notifikasi",
+          value: unread,
+          delta: unread ? "Belum dibaca" : "Tidak ada baru",
+          icon: "bell" as const,
+          tone: "teal" as const,
+          href: "/notifikasi",
+        },
+      ],
+      quickActions: [
+        { label: "Tugas surat", desc: "Paraf & tindak lanjut", href: "/disposisi", icon: "clipboard" as const, tone: "orange" as const },
+        { label: "Arsip", desc: "Yang sudah diproses", href: "/arsip", icon: "file" as const, tone: "blue" as const },
+        { label: "Profil & paraf", desc: "Tanda paraf", href: "/profil", icon: "users" as const, tone: "teal" as const },
+        { label: "Notifikasi", desc: "Kotak masuk", href: "/notifikasi", icon: "bell" as const, tone: "purple" as const },
+      ],
+      activities,
+      attentionText: nAksi > 0 ? `${nAksi} surat menunggu Anda` : "Tidak ada surat yang menunggu",
       attentionHref: "/disposisi",
     };
   }

@@ -20,9 +20,9 @@ const TRAY: {
   label: string;
   hint: string;
 }[] = [
-  { id: "aksi", label: "Perlu tindakan", hint: "Disposisi atau tanda tangan" },
-  { id: "disposisi", label: "Disposisi masuk", hint: "Tunggu arahan Anda" },
-  { id: "pengesahan", label: "Pengesahan keluar", hint: "Siap ditandatangani" },
+  { id: "aksi", label: "Perlu tindakan", hint: "Disposisi atau TTD" },
+  { id: "disposisi", label: "Disposisi masuk", hint: "Menunggu disposisi" },
+  { id: "pengesahan", label: "Pengesahan keluar", hint: "Siap TTD" },
 ];
 
 function aksiLabel(status: string) {
@@ -65,9 +65,6 @@ export function DekanSuratDesk({
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--muted)]">Dekan</p>
         <h1 className="font-display text-3xl">Meja persuratan</h1>
-        <p className="text-sm text-[var(--muted)]">
-          Hanya surat yang butuh disposisi atau pengesahan Anda.
-        </p>
       </div>
 
       <form className="panel flex gap-2 p-2">

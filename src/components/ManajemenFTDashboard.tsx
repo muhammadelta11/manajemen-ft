@@ -18,7 +18,6 @@ import {
   FilePlus2,
   ClipboardList,
   CheckCircle2,
-  Clock3,
   CircleAlert,
   Megaphone,
   ArrowUpRight,
@@ -208,12 +207,9 @@ export function ManajemenFTHome({
             <br />
             <em>Manajemen FT</em>
           </h1>
-          <p>
-            Sistem informasi terpadu untuk mendukung
-            <br className="mft-desktop-break" /> pengelolaan administrasi Fakultas Teknik.
-          </p>
+          {attentionText ? <p>{attentionText}</p> : null}
           <Link className="mft-primary-button" href={primaryCta}>
-            Mulai Sekarang <ArrowRight size={16} />
+            Buka tugas <ArrowRight size={16} />
           </Link>
         </div>
         <div className="mft-hero-art" aria-hidden="true">
@@ -282,7 +278,6 @@ export function ManajemenFTHome({
               </div>
               <div>
                 <h2>Akses Cepat</h2>
-                <p>Menu yang sering digunakan</p>
               </div>
               <Link className="mft-text-link" href={quickActions[0]?.href ?? "/dashboard"}>
                 Lihat semua <ArrowUpRight size={15} />
@@ -311,11 +306,7 @@ export function ManajemenFTHome({
               </div>
               <div>
                 <h2>Pengumuman</h2>
-                <p>Informasi penting seputar Fakultas Teknik</p>
               </div>
-              <span className="mft-text-link">
-                Lihat semua <ArrowUpRight size={15} />
-              </span>
             </div>
             <article className="mft-announcement">
               <div className="mft-announcement-thumb">
@@ -324,21 +315,8 @@ export function ManajemenFTHome({
               </div>
               <div className="mft-announcement-body">
                 <span className="mft-pill">Informasi</span>
-                <h3>Jadwal Wisuda Universitas Wahid Hasyim Tahun 2026</h3>
-                <p>
-                  Berikut jadwal pelaksanaan wisuda tahun 2026 yang dapat diakses melalui portal resmi
-                  kampus.
-                </p>
-                <div className="mft-announcement-meta">
-                  <span>
-                    <CalendarDays size={13} />
-                    17 Nov 2026
-                  </span>
-                  <span>
-                    <Clock3 size={13} />
-                    08.30 WIB
-                  </span>
-                </div>
+                <h3>Portal resmi Fakultas Teknik</h3>
+                <p>Pengumuman fakultas akan tampil di sini.</p>
               </div>
             </article>
           </section>
@@ -351,8 +329,7 @@ export function ManajemenFTHome({
                 <History size={20} />
               </div>
               <div>
-                <h2>Aktivitas Terbaru</h2>
-                <p>Ringkasan aktivitas sistem</p>
+                <h2>Aktivitas</h2>
               </div>
               <Link className="mft-text-link" href="/notifikasi">
                 Detail <ArrowUpRight size={15} />

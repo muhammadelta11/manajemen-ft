@@ -115,9 +115,7 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-stone-600">
-        Coret tanda paraf Anda. Latar transparan — hanya goresan yang dicap ke surat.
-      </p>
+      <p className="text-sm text-stone-600">Gambar paraf Anda.</p>
       <canvas
         ref={canvasRef}
         width={560}
@@ -143,7 +141,7 @@ export function ParafPad({ initialPng }: { initialPng: string | null }) {
           Ulang
         </Button>
       </div>
-      {saved ? <p className="text-sm text-emerald-800">Paraf tersimpan (latar transparan).</p> : null}
+      {saved ? <p className="text-sm text-emerald-800">Paraf tersimpan.</p> : null}
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
     </div>
   );

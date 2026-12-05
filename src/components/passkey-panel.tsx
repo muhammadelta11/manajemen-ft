@@ -127,8 +127,7 @@ export function PasskeyRegister({
   return (
     <div className="space-y-4">
       <p className="text-sm text-stone-600">
-        <strong>Akses membuat passkey dikunci.</strong> Hanya pejabat yang tahu kata sandi akun yang
-        bisa membuka kunci. Login sesi saja (misalnya oleh asisten) tidak cukup.
+        Masukkan kata sandi pejabat untuk mengelola passkey.
       </p>
 
       {!unlocked ? (
@@ -279,31 +278,20 @@ export function PasskeyUnlock({
   }
 
   if (!hasCredential) {
-    return (
-      <p className="mt-3 text-sm text-amber-800">
-        Passkey belum terdaftar. Di Pengaturan, buka kunci dengan kata sandi pejabat, lalu daftarkan
-        passkey di perangkat pribadi.
-      </p>
-    );
+    return <p className="mt-3 text-sm text-amber-800">Daftarkan passkey di Pengaturan.</p>;
   }
 
   return (
     <div className="mt-3 space-y-2">
       {open ? (
         <p className="text-sm text-emerald-800">
-          Sesi tanda tangan aktif sampai{" "}
+          Passkey aktif hingga{" "}
           {new Date(expiresAt!).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}.
-          Surat lain bisa ditandatangani tanpa konfirmasi ulang.
         </p>
       ) : (
-        <>
-          <p className="text-sm text-stone-600">
-            Login saja tidak cukup. Pejabat harus mengonfirmasi di perangkat yang menyimpan passkey.
-          </p>
-          <Button type="button" onClick={onUnlock} disabled={pending}>
-            {pending ? "Menunggu perangkat…" : "Konfirmasi passkey pejabat"}
-          </Button>
-        </>
+        <Button type="button" onClick={onUnlock} disabled={pending}>
+          {pending ? "Menunggu perangkat…" : "Konfirmasi passkey"}
+        </Button>
       )}
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
     </div>

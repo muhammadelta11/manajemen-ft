@@ -79,7 +79,7 @@ export default async function ArsipPage({
     return (
       <ArsipDesk
         roleLabel="Dekan"
-        subtitle="Surat yang sudah lewat meja Anda — tetap di menu arsip."
+        subtitle="Surat yang sudah Anda proses."
         sisi={sisi}
         query={query}
         counts={counts}
@@ -99,7 +99,7 @@ export default async function ArsipPage({
     return (
       <ArsipDesk
         roleLabel="Wakil Dekan"
-        subtitle="Surat yang Anda disposisi atau paraf. Unduh PDF bertanda setelah Dekan TTD."
+        subtitle="Surat yang sudah Anda proses."
         sisi={sisi}
         query={query}
         counts={counts}

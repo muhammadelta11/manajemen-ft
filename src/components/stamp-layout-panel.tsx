@@ -294,8 +294,8 @@ export function StampLayoutPanel({
 
       <p className="text-xs text-stone-500">
         {mode === "scroll"
-          ? "Mode lihat: scroll halaman bila perlu. Klik «Geser tanda» untuk memindahkan kotak."
-          : "Mode geser: tarik kotak atau klik di halaman. Posisi & ukuran = yang akan dicap ke PDF."}
+          ? "Mode lihat — klik Geser tanda untuk memindahkan."
+          : "Mode geser — tarik kotak ke posisi yang diinginkan."}
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">

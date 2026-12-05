@@ -48,11 +48,7 @@ export default async function DisposisiPage() {
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        eyebrow="Persuratan"
-        title="Disposisi & tindak lanjut"
-        description="Surat yang menunggu tindakan Anda"
-      />
+      <PageHeader eyebrow="Persuratan" title="Tugas surat" description="Menunggu tindakan Anda" />
 
       <section className="panel p-5">
         <h2 className="text-xl font-bold">Perlu tindakan Anda</h2>

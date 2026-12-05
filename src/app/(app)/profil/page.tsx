@@ -50,8 +50,7 @@ export default async function ProfilPage({
 
       {mintaParaf ? (
         <div className="max-w-xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <p className="font-semibold">Perlu tanda paraf sebelum memaraf surat.</p>
-          <p className="mt-1">Gambar coretan paraf di bawah, simpan, lalu kembali ke surat.</p>
+          <p className="font-semibold">Gambar dan simpan paraf, lalu kembali ke surat.</p>
           {kembaliKe ? (
             <Link href={kembaliKe} className="mt-2 inline-block font-semibold underline">
               Kembali ke surat

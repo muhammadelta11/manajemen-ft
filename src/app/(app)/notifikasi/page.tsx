@@ -121,10 +121,6 @@ export default async function NotifikasiPage() {
               </li>
             ))}
           </ul>
-          <p className="text-xs text-[var(--muted)]">
-            Badge tugas tidak hilang sampai Anda{" "}
-            {isDekan(user) ? "disposisi / TTD" : "paraf / tindak lanjut"}.
-          </p>
         </section>
       ) : null}
 
