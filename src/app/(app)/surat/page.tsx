@@ -106,7 +106,7 @@ async function loadTuJenis(
 
   const { data: ringkas } = await admin
     .from("surat")
-    .select("id, status, kanal, jenis_surat")
+    .select("id, status, kanal, jenis_surat, minta_balasan_at")
     .eq("jenis_surat", jenis)
     .is("deleted_at", null)
     .limit(500);
@@ -124,6 +124,9 @@ async function loadTuJenis(
   if (jenis === "masuk") {
     const filter = parseTuFilterMasuk(filterRaw);
     if (filter === "sortir") listQuery = listQuery.in("status", ["menunggu_tu", "valid_tu"]);
+    if (filter === "balasan") {
+      listQuery = listQuery.eq("status", "kembali_tu").not("minta_balasan_at", "is", null);
+    }
     if (filter === "kirim") listQuery = listQuery.eq("kanal", "aplikasi");
     if (filter === "scan") listQuery = listQuery.eq("kanal", "hardcopy");
 
@@ -139,6 +142,7 @@ async function loadTuJenis(
       counts: {
         semua: semua.length,
         sortir: semua.filter((s) => s.status === "menunggu_tu" || s.status === "valid_tu").length,
+        balasan: semua.filter((s) => s.status === "kembali_tu" && Boolean(s.minta_balasan_at)).length,
         kirim: semua.filter((s) => s.kanal === "aplikasi").length,
         scan: semua.filter((s) => s.kanal === "hardcopy").length,
         proses: 0,
@@ -164,6 +168,7 @@ async function loadTuJenis(
     counts: {
       semua: semua.length,
       sortir: 0,
+      balasan: 0,
       kirim: 0,
       scan: 0,
       proses: semua.filter((s) => (KELUAR_PROSES as readonly string[]).includes(s.status)).length,

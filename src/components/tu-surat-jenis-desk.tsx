@@ -3,7 +3,7 @@ import { formatDate } from "@/lib/utils";
 import { statusLabel } from "@/lib/surat-flow";
 
 export type TuJenis = "masuk" | "keluar";
-export type TuFilterMasuk = "semua" | "sortir" | "kirim" | "scan";
+export type TuFilterMasuk = "semua" | "sortir" | "balasan" | "kirim" | "scan";
 export type TuFilterKeluar = "semua" | "proses" | "selesai";
 
 export type TuSuratRow = {
@@ -67,6 +67,7 @@ export function TuSuratJenisDesk({
   const filtersMasuk: { id: TuFilterMasuk; label: string; hint: string }[] = [
     { id: "semua", label: "Semua masuk", hint: "Seluruh surat masuk" },
     { id: "sortir", label: "Perlu sortir", hint: "Belum dikirim ke tujuan" },
+    { id: "balasan", label: "Perlu balasan", hint: "Instruksi WD: buat keluar" },
     { id: "kirim", label: "Dari /kirim", hint: "Softfile pengirim" },
     { id: "scan", label: "Dari scan", hint: "Kertas di meja TU" },
   ];
@@ -159,7 +160,7 @@ export function TuSuratJenisDesk({
         </button>
       </form>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {filters.map((tray) => {
           const aktif = aktifFilter === tray.id;
           const href = isMasuk
@@ -234,7 +235,7 @@ export function TuSuratJenisDesk({
 }
 
 export function parseTuFilterMasuk(raw: string | undefined): TuFilterMasuk {
-  if (raw === "sortir" || raw === "kirim" || raw === "scan") return raw;
+  if (raw === "sortir" || raw === "balasan" || raw === "kirim" || raw === "scan") return raw;
   return "semua";
 }
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   disposisiDekanAction,
+  arsipkanDekanAction,
   tindakLanjutWdAction,
   finalisasiSuratMasukAction,
   ajukanVerifikasiAction,
@@ -36,6 +37,7 @@ import { DEFAULT_PARAF_LAYOUT, parseQrLayout } from "@/lib/dokumen-integritas";
 import type { SignPayload } from "@/lib/sign";
 import { ResiKodePanel } from "@/components/resi-kode-panel";
 import { DistribusiSuratPanel } from "@/components/distribusi-surat-panel";
+import { KorespondensiThread, type ThreadItem } from "@/components/korespondensi-thread";
 import type { SuratSignatureRow, SuratTrackingRow } from "@/lib/types";
 import { headers } from "next/headers";
 
@@ -190,6 +192,51 @@ export default async function SuratDetailPage({
   );
   const bolehBuatBalasan = Boolean(mintaBalasanAt) && !sudahAdaBalasanUntukInstruksi && Boolean(instruksiWd);
 
+  const threadItems: ThreadItem[] = [];
+  const balasanDariId = (surat as { balasan_dari_id?: string | null }).balasan_dari_id ?? null;
+  if (isMasuk) {
+    threadItems.push({
+      id: surat.id,
+      jenis: "masuk",
+      nomor: surat.nomor_surat,
+      perihal: surat.perihal,
+      status: surat.status,
+      current: true,
+    });
+    for (const b of balasanList) {
+      threadItems.push({
+        id: b.id,
+        jenis: "keluar",
+        nomor: b.nomor_surat,
+        perihal: b.perihal,
+        status: b.status,
+      });
+    }
+  } else if (balasanDariId) {
+    const { data: induk } = await admin
+      .from("surat")
+      .select("id, nomor_surat, perihal, status")
+      .eq("id", balasanDariId)
+      .maybeSingle();
+    if (induk) {
+      threadItems.push({
+        id: induk.id,
+        jenis: "masuk",
+        nomor: induk.nomor_surat,
+        perihal: induk.perihal,
+        status: induk.status,
+      });
+    }
+    threadItems.push({
+      id: surat.id,
+      jenis: "keluar",
+      nomor: surat.nomor_surat,
+      perihal: surat.perihal,
+      status: surat.status,
+      current: true,
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -221,6 +268,8 @@ export default async function SuratDetailPage({
           compact
         />
       ) : null}
+
+      <KorespondensiThread items={threadItems} />
 
       <section className="grid gap-3 rounded-xl border border-stone-200 bg-white/80 p-5 text-sm sm:grid-cols-2">
         <Field label="Asal/tujuan" value={surat.asal_tujuan} />
@@ -642,21 +691,46 @@ function ActionPanel({
 
   if (isMasuk && status === "menunggu_dekan" && dekan) {
     return (
-      <section className={panel}>
-        <h2 className="text-xl font-bold">Disposisi ke Wakil Dekan</h2>
-        <form action={disposisiDekanAction} className="mt-4 space-y-3">
-          {hidden}
-          {wdSelect}
-          <div className="space-y-1.5">
-            <Label htmlFor="batasWaktu">Batas waktu (opsional)</Label>
-            <Input id="batasWaktu" name="batasWaktu" type="date" />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="catatan">Catatan disposisi</Label>
-            <Textarea id="catatan" name="catatan" required />
-          </div>
-          <SubmitButton pendingLabel="Mengirim…">Kirim disposisi</SubmitButton>
-        </form>
+      <section className={`${panel} space-y-5`}>
+        <div>
+          <h2 className="text-xl font-bold">Disposisi ke Wakil Dekan</h2>
+          <p className="mt-1 text-sm text-stone-600">
+            Pilih WD untuk tindak lanjut / buat balasan, atau arsipkan jika hanya untuk diketahui.
+          </p>
+          <form action={disposisiDekanAction} className="mt-4 space-y-3">
+            {hidden}
+            {wdSelect}
+            <div className="space-y-1.5">
+              <Label htmlFor="batasWaktu">Batas waktu (opsional)</Label>
+              <Input id="batasWaktu" name="batasWaktu" type="date" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="catatan">Catatan disposisi</Label>
+              <Textarea id="catatan" name="catatan" required />
+            </div>
+            <SubmitButton pendingLabel="Mengirim…">Kirim disposisi</SubmitButton>
+          </form>
+        </div>
+        <div className="border-t border-stone-200 pt-4">
+          <h3 className="font-semibold text-stone-900">Untuk diketahui / arsipkan</h3>
+          <p className="mt-1 text-sm text-stone-600">
+            Tanpa disposisi WD dan tanpa surat balasan. Status langsung selesai.
+          </p>
+          <form action={arsipkanDekanAction} className="mt-3 space-y-3">
+            {hidden}
+            <div className="space-y-1.5">
+              <Label htmlFor="catatanArsip">Catatan (opsional)</Label>
+              <Textarea
+                id="catatanArsip"
+                name="catatan"
+                placeholder="Untuk diketahui — tidak perlu balasan."
+              />
+            </div>
+            <SubmitButton variant="secondary" pendingLabel="Mengarsipkan…">
+              Arsipkan tanpa disposisi
+            </SubmitButton>
+          </form>
+        </div>
       </section>
     );
   }
@@ -666,13 +740,30 @@ function ActionPanel({
       <section className={panel}>
         <h2 className="text-xl font-bold">Tindak lanjut Wakil Dekan</h2>
         <p className="mt-1 text-sm text-stone-600">
-          Tulis instruksi jelas untuk TU — misalnya “buatkan surat balasan”, “arsip saja”, atau langkah lain.
-          Catatan ini tampil di meja TU, tidak ke pengirim.
+          Pilih apakah TU harus membuat balasan, atau cukup mengarsipkan. Catatan tampil di meja TU,
+          tidak ke pengirim.
         </p>
         <form action={tindakLanjutWdAction} className="mt-4 space-y-3">
           {hidden}
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-stone-800">Instruksi</legend>
+            <label className="flex items-start gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+              <input type="radio" name="aksiWd" value="balasan" defaultChecked className="mt-1" />
+              <span>
+                <strong>Buat balasan</strong>
+                <span className="block text-stone-600">TU membuat surat keluar terkait surat ini.</span>
+              </span>
+            </label>
+            <label className="flex items-start gap-2 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm">
+              <input type="radio" name="aksiWd" value="arsip" className="mt-1" />
+              <span>
+                <strong>Arsip saja</strong>
+                <span className="block text-stone-600">Tidak perlu surat keluar; TU finalisasi arsip.</span>
+              </span>
+            </label>
+          </fieldset>
           <div className="space-y-1.5">
-            <Label htmlFor="catatan">Instruksi untuk TU</Label>
+            <Label htmlFor="catatan">Catatan untuk TU</Label>
             <Textarea
               id="catatan"
               name="catatan"

@@ -313,6 +313,51 @@ export async function sahkanSortirAction(formData: FormData) {
 
 /* ─────────────────────── Surat Masuk: Dekan → WD → TU ─────────────────── */
 
+/** Dekan: untuk diketahui / arsip tanpa disposisi WD & tanpa balasan. */
+export async function arsipkanDekanAction(formData: FormData) {
+  const user = await requireUser();
+  if (!isDekan(user)) throw new Error("Hanya Dekan yang dapat mengarsipkan surat masuk.");
+
+  const suratId = str(formData.get("suratId"));
+  const catatan = str(formData.get("catatan")) || "Untuk diketahui — diarsipkan tanpa disposisi.";
+  const surat = await loadSurat(suratId);
+  if (!surat || surat.jenis_surat !== "masuk" || surat.status !== "menunggu_dekan") {
+    throw new Error("Surat tidak dalam status menunggu disposisi Dekan.");
+  }
+
+  const admin = createAdminClient();
+  await admin
+    .from("surat")
+    .update({ status: "selesai", current_holder_id: null, minta_balasan_at: null })
+    .eq("id", suratId);
+
+  await logTracking({
+    suratId,
+    status: "selesai",
+    judul: "Dekan: untuk diketahui / diarsipkan",
+    keterangan: catatan,
+    actorId: user.id,
+    actorNama: user.name,
+    isPublic: true,
+  });
+
+  await resolveTaskNotifications({
+    userId: user.id,
+    suratId,
+    tipes: ["surat_menunggu_dekan"],
+  });
+
+  const targets = await userIdsByRoles(["super_admin", "admin_arsip"], user.id);
+  await notifyUsers(targets, {
+    tipe: "alur_surat",
+    judul: "Surat masuk diarsipkan Dekan",
+    pesan: `${surat.nomor_surat} — ${surat.perihal}`,
+    linkPath: `/surat/${suratId}`,
+  });
+
+  refreshAll(suratId);
+}
+
 export async function disposisiDekanAction(formData: FormData) {
   const user = await requireUser();
   if (!isDekan(user)) throw new Error("Hanya Dekan yang dapat mendisposisikan surat masuk.");
@@ -403,6 +448,7 @@ export async function tindakLanjutWdAction(formData: FormData) {
   const user = await requireUser();
   const suratId = str(formData.get("suratId"));
   const catatan = str(formData.get("catatan"));
+  const aksi = str(formData.get("aksiWd")) || "balasan"; // balasan | arsip
   if (!suratId || !catatan) throw new Error("Catatan tindak lanjut wajib diisi.");
 
   const surat = await loadSurat(suratId);
@@ -411,6 +457,7 @@ export async function tindakLanjutWdAction(formData: FormData) {
     throw new Error("Hanya Wakil Dekan yang ditunjuk yang dapat menindaklanjuti.");
   }
 
+  const butuhBalasan = aksi !== "arsip";
   const admin = createAdminClient();
   await admin
     .from("disposisi")
@@ -423,10 +470,10 @@ export async function tindakLanjutWdAction(formData: FormData) {
     .eq("tujuan_user_id", user.id);
 
   {
-    const patch = {
-      status: "kembali_tu" as const,
+    const patch: Record<string, unknown> = {
+      status: "kembali_tu",
       current_holder_id: surat.created_by,
-      minta_balasan_at: new Date().toISOString(),
+      minta_balasan_at: butuhBalasan ? new Date().toISOString() : null,
     };
     let { error } = await admin.from("surat").update(patch).eq("id", suratId);
     if (error && /minta_balasan_at|schema cache/i.test(error.message)) {
@@ -439,7 +486,9 @@ export async function tindakLanjutWdAction(formData: FormData) {
   await logTracking({
     suratId,
     status: "kembali_tu",
-    judul: "Tindak lanjut Wakil Dekan selesai",
+    judul: butuhBalasan
+      ? "WD meminta TU buatkan balasan"
+      : "WD: arsip saja (tanpa balasan)",
     keterangan: "Berkas dikembalikan ke Tata Usaha untuk finalisasi.",
     actorId: user.id,
     actorNama: user.name,
@@ -463,7 +512,7 @@ export async function tindakLanjutWdAction(formData: FormData) {
   ).filter((id) => id !== user.id);
   await notifyUsers(targets, {
     tipe: "tindak_lanjut_selesai",
-    judul: "Instruksi WD untuk TU",
+    judul: butuhBalasan ? "WD: buat surat balasan" : "WD: arsipkan surat masuk",
     pesan: `${surat.nomor_surat}: ${catatan.slice(0, 180)}`,
     linkPath: `/surat/${suratId}`,
   });
@@ -918,6 +967,28 @@ export async function terbitkanAction(formData: FormData) {
     actorId: user.id,
     actorNama: user.name,
   });
+
+  // Jika ini balasan surat masuk → tandai masuk selesai (sudah dibalas)
+  const masukId = (surat as SuratRow).balasan_dari_id;
+  if (masukId) {
+    const masuk = await loadSurat(masukId);
+    if (masuk && masuk.jenis_surat === "masuk" && !["selesai", "arsip", "dibatalkan"].includes(masuk.status)) {
+      await admin
+        .from("surat")
+        .update({ status: "selesai", current_holder_id: null })
+        .eq("id", masukId);
+      await logTracking({
+        suratId: masukId,
+        status: "selesai",
+        judul: "Selesai (sudah dibalas)",
+        keterangan: `Ditutup otomatis setelah surat keluar ${surat.nomor_surat} diarsipkan.`,
+        actorId: user.id,
+        actorNama: user.name,
+        isPublic: true,
+      });
+      refreshAll(masukId);
+    }
+  }
 
   refreshAll(suratId);
 }
