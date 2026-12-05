@@ -11,10 +11,20 @@ import {
 } from "@simplewebauthn/server";
 import { requireUser } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { saveChallenge, takeChallenge, webAuthnContext } from "@/lib/webauthn";
+import { createClient } from "@/lib/supabase/server";
+import {
+  consumePasskeyReauth,
+  hasPasskeyReauth,
+  markPasskeyReauth,
+  saveChallenge,
+  takeChallenge,
+  webAuthnContext,
+} from "@/lib/webauthn";
 import { openSigningSession } from "@/lib/sign-session";
 import { writeAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
+
+const MAX_PASSKEYS = 5;
 
 function canEnroll(role: string) {
   return role === "pimpinan" || role === "super_admin";
@@ -27,11 +37,39 @@ type CredRow = {
   transports: string[] | null;
 };
 
-export async function beginPasskeyRegisterAction() {
+/** Konfirmasi kata sandi akun yang sedang login (cegah asisten daftarkan passkey). */
+async function assertAccountPassword(email: string, password: string) {
+  const pwd = password.trim();
+  if (pwd.length < 6) {
+    throw new Error("Masukkan kata sandi akun Anda untuk melanjutkan.");
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password: pwd,
+  });
+  if (error) {
+    throw new Error("Kata sandi salah. Pendaftaran/penghapusan passkey dibatalkan.");
+  }
+}
+
+export async function beginPasskeyRegisterAction(password: string) {
   const user = await requireUser();
   if (!canEnroll(user.role)) throw new Error("Hanya pejabat yang dapat mendaftarkan passkey.");
 
+  await assertAccountPassword(user.email, password);
+
   const admin = createAdminClient();
+  const { count } = await admin
+    .from("webauthn_credentials")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", user.id);
+  if ((count ?? 0) >= MAX_PASSKEYS) {
+    throw new Error(
+      `Maksimal ${MAX_PASSKEYS} passkey. Hapus perangkat lama di Pengaturan sebelum menambah.`,
+    );
+  }
+
   const { data } = await admin
     .from("webauthn_credentials")
     .select("credential_id, transports")
@@ -55,6 +93,7 @@ export async function beginPasskeyRegisterAction() {
     })),
   });
 
+  await markPasskeyReauth(user.id);
   await saveChallenge("reg", options.challenge);
   return options;
 }
@@ -65,6 +104,10 @@ export async function finishPasskeyRegisterAction(
 ) {
   const user = await requireUser();
   if (!canEnroll(user.role)) throw new Error("Tidak diizinkan.");
+
+  if (!(await hasPasskeyReauth(user.id))) {
+    throw new Error("Konfirmasi kata sandi kedaluwarsa. Ulangi pendaftaran.");
+  }
 
   const challenge = await takeChallenge("reg");
   if (!challenge) throw new Error("Sesi pendaftaran passkey kedaluwarsa. Ulangi.");
@@ -93,6 +136,9 @@ export async function finishPasskeyRegisterAction(
   });
   if (error) throw new Error(error.message);
 
+  // Habiskan tanda reauth setelah berhasil — cegah daftar kedua tanpa sandi
+  await consumePasskeyReauth(user.id);
+
   await writeAudit({
     actorId: user.id,
     aksi: "passkey_daftar",
@@ -104,7 +150,51 @@ export async function finishPasskeyRegisterAction(
   void sendEmail({
     to: user.email,
     subject: "Passkey baru terdaftar di Manajemen FT",
-    text: `Halo ${user.name},\n\nPasskey baru (${deviceName.trim() || "perangkat"}) baru saja didaftarkan pada akun Anda.\nJika ini bukan Anda, segera hubungi Super Admin dan ganti kata sandi.\n`,
+    text: `Halo ${user.name},\n\nPasskey baru (${deviceName.trim() || "perangkat"}) baru saja didaftarkan pada akun Anda setelah konfirmasi kata sandi.\nJika ini bukan Anda, segera hapus passkey di Pengaturan, ganti kata sandi, dan hubungi Super Admin.\n`,
+  });
+
+  revalidatePath("/profil");
+}
+
+/** Hapus passkey terdaftar — wajib kata sandi akun. */
+export async function deletePasskeyAction(credentialRowId: string, password: string) {
+  const user = await requireUser();
+  if (!canEnroll(user.role)) throw new Error("Tidak diizinkan.");
+
+  await assertAccountPassword(user.email, password);
+
+  const id = credentialRowId.trim();
+  if (!id) throw new Error("Passkey tidak ditemukan.");
+
+  const admin = createAdminClient();
+  const { data: row } = await admin
+    .from("webauthn_credentials")
+    .select("id, credential_id, device_name")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!row) throw new Error("Passkey tidak ditemukan atau bukan milik Anda.");
+
+  const { error } = await admin
+    .from("webauthn_credentials")
+    .delete()
+    .eq("id", row.id)
+    .eq("user_id", user.id);
+  if (error) throw new Error(error.message);
+
+  await writeAudit({
+    actorId: user.id,
+    aksi: "passkey_hapus",
+    entitas: "webauthn",
+    entitasId: row.credential_id as string,
+    detail: { perangkat: (row.device_name as string | null) || "Perangkat" },
+  });
+
+  void sendEmail({
+    to: user.email,
+    subject: "Passkey dihapus di Manajemen FT",
+    text: `Halo ${user.name},\n\nPasskey "${(row.device_name as string | null) || "perangkat"}" telah dihapus dari akun Anda.\nJika ini bukan Anda, segera ganti kata sandi dan hubungi Super Admin.\n`,
   });
 
   revalidatePath("/profil");

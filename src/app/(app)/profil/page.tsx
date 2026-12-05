@@ -24,10 +24,12 @@ export default async function ProfilPage({
     showPasskey
       ? admin
           .from("webauthn_credentials")
-          .select("id, device_name")
+          .select("id, device_name, created_at")
           .eq("user_id", user.id)
           .order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as { id: string; device_name: string | null }[] }),
+      : Promise.resolve({
+          data: [] as { id: string; device_name: string | null; created_at: string | null }[],
+        }),
     showParaf
       ? admin.from("users").select("paraf_mark").eq("id", user.id).maybeSingle()
       : Promise.resolve({ data: null as { paraf_mark: string | null } | null }),
@@ -99,6 +101,7 @@ export default async function ProfilPage({
               devices={(creds ?? []).map((c) => ({
                 id: c.id as string,
                 name: (c.device_name as string | null) ?? "Perangkat",
+                createdAt: (c.created_at as string | null) ?? null,
               }))}
             />
           </div>

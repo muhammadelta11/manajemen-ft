@@ -65,3 +65,39 @@ export async function takeChallenge(kind: "reg" | "auth") {
   if (raw.slice(0, dot) !== kind) return null;
   return raw.slice(dot + 1);
 }
+
+/** Tanda bahwa kata sandi baru diverifikasi untuk pendaftaran/hapus passkey (5 menit). */
+const REAUTH_COOKIE = "mft_wa_reauth";
+
+export async function markPasskeyReauth(userId: string) {
+  const jar = await cookies();
+  const exp = Date.now() + 5 * 60 * 1000;
+  jar.set(REAUTH_COOKIE, `${userId}.${exp}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 300,
+  });
+}
+
+export async function consumePasskeyReauth(userId: string): Promise<boolean> {
+  const jar = await cookies();
+  const raw = jar.get(REAUTH_COOKIE)?.value ?? "";
+  jar.delete(REAUTH_COOKIE);
+  const dot = raw.indexOf(".");
+  if (dot <= 0) return false;
+  if (raw.slice(0, dot) !== userId) return false;
+  const exp = Number(raw.slice(dot + 1));
+  return Number.isFinite(exp) && Date.now() <= exp;
+}
+
+export async function hasPasskeyReauth(userId: string): Promise<boolean> {
+  const jar = await cookies();
+  const raw = jar.get(REAUTH_COOKIE)?.value ?? "";
+  const dot = raw.indexOf(".");
+  if (dot <= 0) return false;
+  if (raw.slice(0, dot) !== userId) return false;
+  const exp = Number(raw.slice(dot + 1));
+  return Number.isFinite(exp) && Date.now() <= exp;
+}
