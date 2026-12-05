@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Download, X } from "lucide-react";
 
 type BeforeInstallPromptEvent = Event & {
@@ -8,19 +9,29 @@ type BeforeInstallPromptEvent = Event & {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 };
 
-const DISMISS_KEY = "mft_pwa_dismissed";
+/** Event install hanya sekali — simpan agar tombol Pasang tetap ada setelah navigasi. */
+let cachedInstallPrompt: BeforeInstallPromptEvent | null = null;
 
 function isStandalone() {
   if (typeof window === "undefined") return false;
   return (
     window.matchMedia("(display-mode: standalone)").matches ||
-    // iOS Safari
-    ("standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone))
+    ("standalone" in navigator &&
+      Boolean((navigator as Navigator & { standalone?: boolean }).standalone))
   );
 }
 
 function isMobileUa() {
   return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+}
+
+function platformHint(): "ios" | "android" | "desktop" {
+  const ua = navigator.userAgent;
+  const isIos = /iphone|ipad|ipod/i.test(ua);
+  const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+  if (isIos && isSafari) return "ios";
+  if (/android/i.test(ua) || isMobileUa()) return "android";
+  return "desktop";
 }
 
 export function PwaRegister() {
@@ -30,8 +41,6 @@ export function PwaRegister() {
     const host = location.hostname;
     const isLocal = host === "localhost" || host === "127.0.0.1";
 
-    // Di local: jangan pasang SW (sering bikin refresh loop dengan Next HMR).
-    // Bersihkan SW lama bila masih terpasang dari uji sebelumnya.
     if (isLocal) {
       void navigator.serviceWorker.getRegistrations().then((regs) => {
         for (const reg of regs) void reg.unregister();
@@ -57,77 +66,78 @@ export function PwaRegister() {
   return null;
 }
 
-/** Banner rekomendasi pasang aplikasi — login, publik, dan area pejabat. */
+/** Banner pasang app — muncul lagi setiap refresh / pindah halaman (HP & laptop). */
 export function PwaInstallBanner() {
+  const pathname = usePathname();
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [visible, setVisible] = useState(false);
   const [hint, setHint] = useState<"ios" | "android" | "desktop" | null>(null);
 
+  // Tangkap beforeinstallprompt sekali (global)
   useEffect(() => {
     if (isStandalone()) return;
-    if (sessionStorage.getItem(DISMISS_KEY) === "1") return;
-
-    const ua = navigator.userAgent;
-    const isIos = /iphone|ipad|ipod/i.test(ua);
-    const isAndroid = /android/i.test(ua);
-    const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
-    const desktop = !isMobileUa() && !isIos;
 
     const onBip = (e: Event) => {
       e.preventDefault();
-      setDeferred(e as BeforeInstallPromptEvent);
+      cachedInstallPrompt = e as BeforeInstallPromptEvent;
+      setDeferred(cachedInstallPrompt);
       setHint(null);
       setVisible(true);
     };
     window.addEventListener("beforeinstallprompt", onBip);
-
-    // HP + desktop: tampilkan rekomendasi (desktop: Chrome/Edge bisa Install dari address bar)
-    let timer: number | undefined;
-    if (isIos && isSafari) {
-      timer = window.setTimeout(() => {
-        setHint("ios");
-        setVisible(true);
-      }, 1200);
-    } else if (isAndroid || isMobileUa()) {
-      timer = window.setTimeout(() => {
-        setHint("android");
-        setVisible(true);
-      }, 1400);
-    } else if (desktop) {
-      timer = window.setTimeout(() => {
-        setHint("desktop");
-        setVisible(true);
-      }, 1600);
+    if (cachedInstallPrompt) {
+      setDeferred(cachedInstallPrompt);
     }
-
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBip);
-      if (timer) window.clearTimeout(timer);
-    };
+    return () => window.removeEventListener("beforeinstallprompt", onBip);
   }, []);
 
+  // Setiap navigasi / mount: tampilkan lagi (kecuali sudah mode aplikasi)
+  useEffect(() => {
+    if (isStandalone()) {
+      setVisible(false);
+      return;
+    }
+
+    const platform = platformHint();
+    const delay = platform === "ios" ? 600 : platform === "desktop" ? 700 : 500;
+    const timer = window.setTimeout(() => {
+      if (cachedInstallPrompt) {
+        setDeferred(cachedInstallPrompt);
+        setHint(null);
+      } else {
+        setHint(platform);
+      }
+      setVisible(true);
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+
   function dismiss() {
-    sessionStorage.setItem(DISMISS_KEY, "1");
+    // Hanya tutup tampilan ini — refresh / pindah halaman akan muncul lagi
     setVisible(false);
-    setHint(null);
-    setDeferred(null);
   }
 
   async function install() {
-    if (!deferred) return;
-    await deferred.prompt();
-    await deferred.userChoice;
-    dismiss();
+    const promptEvent = deferred ?? cachedInstallPrompt;
+    if (!promptEvent) return;
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice.outcome === "accepted") {
+      cachedInstallPrompt = null;
+      setDeferred(null);
+    }
+    setVisible(false);
   }
 
-  if (!visible) return null;
+  if (!visible || isStandalone()) return null;
 
   const copy = deferred
-    ? "Pasang ke perangkat (HP atau komputer) agar dibuka seperti aplikasi."
+    ? "Pasang di HP atau laptop agar dibuka seperti aplikasi, tanpa bilah browser."
     : hint === "ios"
-      ? "Di Safari: Share → Add to Home Screen untuk akses cepat seperti aplikasi."
+      ? "Di Safari: Share → Add to Home Screen."
       : hint === "desktop"
-        ? "Di Chrome/Edge desktop: ikon ⊕ / Install di bilah alamat, atau menu ⋮ → Install Manajemen FT…"
+        ? "Di Chrome/Edge: ikon Install di bilah alamat, atau menu ⋮ → Install Manajemen FT…"
         : "Di Chrome: menu ⋮ → Install app / Tambahkan ke layar utama.";
 
   return (
