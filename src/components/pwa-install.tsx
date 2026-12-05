@@ -30,9 +30,12 @@ async function showInstallSystemNotification(pathname: string) {
     icon: "/icons/icon-192.png",
     badge: "/icons/icon-192.png",
     tag: "mft-install",
-    renotify: true,
     data: { url, action: "install" },
-    actions: [{ action: "install", title: "Pasang" }],
+    // renotify + actions didukung runtime; belum di tipe DOM NotificationOptions
+    ...({
+      renotify: true,
+      actions: [{ action: "install", title: "Pasang" }],
+    } as NotificationOptions),
   });
   return true;
 }
